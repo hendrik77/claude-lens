@@ -351,7 +351,7 @@ assemble() {
   printf '%s' "$result"
 }
 
-WIDTH=$(tput cols </dev/tty 2>/dev/null || printf '%s' "${COLUMNS:-${MAX_WIDTH}}")
+WIDTH=$( { tput cols </dev/tty; } 2>/dev/null || printf '%s' "${COLUMNS:-${MAX_WIDTH}}")
 LINE=$(assemble full)
 LINE_PLAIN=$(strip_ansi "$LINE")
 
