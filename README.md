@@ -11,8 +11,8 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | Module | Full | Compact |
 |---|---|---|
 | `user_host` | `user@host` | `u@host` |
-| `cwd` | `/home/user/dev/myproject` | `myproject` |
-| `workspace` | `~/dev/myproject` | `myproject` (project root) |
+| `workspace` | `~/dev/myproject` | `myproject` (project root, default) |
+| `cwd` | `/home/user/dev/myproject` | `myproject` (current dir, alternative to `workspace`) |
 | `git` | `main*` | `main*` |
 | `model` | `claude-sonnet-4-6` | `sonnet 4.6` |
 | `tokens` | `89k/400k tokens` | `89k/400k` |
