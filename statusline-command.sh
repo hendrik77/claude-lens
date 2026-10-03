@@ -2,7 +2,7 @@
 # shellcheck disable=SC1090
 source ~/.claude/statusline.conf 2>/dev/null
 
-MODULES="${MODULES:-user_host cwd tokens}"
+MODULES="${MODULES:-user_host workspace tokens}"
 SEPARATOR="${SEPARATOR:- | }"
 MAX_WIDTH="${MAX_WIDTH:-120}"
 SECOND_LINE_BREAK="${SECOND_LINE_BREAK:-0}"
