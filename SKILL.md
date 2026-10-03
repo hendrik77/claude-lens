@@ -28,8 +28,8 @@ Create `~/.claude/statusline.conf`:
 ```bash
 # Claude Code status line configuration
 # Ordered list of active modules (space-separated, use _ not -)
-# workspace is an alternative to cwd — shows project root instead of current dir
-MODULES="user_host cwd git model tokens cost session_id rate_limit badges tasks"
+# cwd is an alternative to workspace — shows current dir instead of project root
+MODULES="user_host workspace git model tokens cost session_id rate_limit badges tasks"
 
 # Layout
 MAX_WIDTH=120          # fallback if $COLUMNS unavailable
