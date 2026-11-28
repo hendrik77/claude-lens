@@ -1,6 +1,6 @@
 # Status Line Modules Reference
 
-12 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
+18 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
 
 ## Module Table
 
@@ -15,14 +15,19 @@
 | `cost` | `~$1.68` | `$1.68` | `.cost.total_cost_usd` | ✓ confirmed |
 | `response_time` | *(hidden)* | *(hidden)* | `.response_time_ms` | ✗ absent |
 | `session_id` | `#d0295978` | `#d029` | `.session_id` | ✓ confirmed |
-| `permission` | *(hidden)* | *(hidden)* | `.permission_mode` | ✗ absent |
-| `compaction` | *(hidden)* | *(hidden)* | `.compacted` | ✗ absent |
-| `tasks` | `3 tasks` | `3` | `~/.claude/tasks.json` | ✓ hook |
+| `permission` | `plan mode` | `plan` | hook: `permission_mode` | ✓ hook |
+| `compaction` | `2 compactions` | `⟲2` | hook: `PreCompact` | ✓ hook |
+| `last_tool` | `Bash(npm test)` | `Bash` | hook: `PreToolUse` | ✓ hook |
+| `waiting` | `⏸ needs permission 12s` | `⏸ perm` | hook: `PermissionRequest`, `Notification` | ✓ hook |
+| `last_turn` | `turn 1m` / `last turn 4m ago` | `▶1m` / `4m ago` | hook: `UserPromptSubmit`, `Stop` | ✓ hook |
+| `tasks` | `3 tasks` | `3` | hook: `TodoWrite` | ✓ hook |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
 
 Modules marked **✗ absent** hide silently — their fields are not present in the Claude Code statusLine payload (verified against Claude Code 2.1.x).
+
+Modules marked **✓ hook** need `lens-hook.sh` wired in (see below) and hide until it has recorded something for the current session.
 
 ## Compact Mode Options
 
@@ -56,31 +61,50 @@ Modules marked **✗ absent** hide silently — their fields are not present in 
 - Red: > 80%
 
 
-## tasks Module (optional hook)
+## Hook-fed modules
 
-The `tasks` module reads `~/.claude/tasks.json` written by a `PreToolUse` hook on `TodoWrite`.
+The status line JSON has no last tool, permission prompt, compaction count or turn timing. `lens-hook.sh` fills the gap: Claude Code runs it on the events in `hooks.json`, and it folds each event into a per-session file:
 
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "TodoWrite",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash -c 'echo \"$CLAUDE_TOOL_INPUT\" | jq -c \"{count: ([.todos[] | select(.status != \\\"completed\\\")] | length)}\" > ~/.claude/tasks.json'"
-          }
-        ]
-      }
-    ]
-  }
-}
+```
+~/.claude/lens/<session_id>.json
 ```
 
-This writes `{"count": N}` with the number of non-completed todos each time the task list is updated. The `tasks` module hides when count is 0 or the file is absent.
+The status line reads the file matching its own `session_id`, so several sessions side by side each show their own values. Files untouched for 7 days are pruned on the next session start. Set `CLAUDE_LENS_DIR` to store them elsewhere (in both the hook's and the status line's environment).
+
+| Event | Recorded |
+|---|---|
+| `SessionStart` | clears `waiting`; on `/clear` also resets compactions, last tool and tasks |
+| `UserPromptSubmit` | turn start time |
+| `PreToolUse` | tool name and a short detail (command, file name, pattern…); open todo count on `TodoWrite` |
+| `PostToolUse` | clears `waiting` |
+| `PermissionRequest`, `Notification` (`permission_prompt`) | `waiting` and since when |
+| `PreCompact` | compaction count, trigger (`auto` / `manual`) |
+| `Stop` | turn end time, clears `waiting` |
+| every event | `permission_mode` |
+
+The hook prints nothing and always exits 0, so it never blocks a tool, a prompt or a permission decision.
+
+Setup: copy `lens-hook.sh` to `~/.claude/` and merge `hooks.json` into `~/.claude/settings.json` (SKILL.md has a jq one-liner that keeps your own hooks). Restart Claude Code so the hooks load.
+
+### last_tool
+
+`LAST_TOOL_MAX=30` caps the detail in full mode. MCP tools show only their tool name (`mcp__github__get_file_contents` → `get_file_contents`).
+
+### last_turn
+
+While Claude works it shows how long the current turn has run; between turns, how long ago the last one finished. The status line redraws on activity, so add `"refreshInterval": 5` to the `statusLine` block to keep the idle time ticking.
+
+### waiting
+
+Claude Code hides the status line while its own permission prompt is on screen, so you mostly see `waiting` in the moment before or after the prompt, or if something else displays the state file (another pane, a tmux status). It clears as soon as the tool runs, the turn ends, or you submit a new prompt.
+
+### permission
+
+Hidden in `default` mode. Shows `plan mode`, `accept edits`, `auto mode`, `don't ask` or `bypass perms` (red). Updated on every hook event, so it can lag one event behind a mode switch.
+
+### tasks
+
+Counts non-completed todos from the latest `TodoWrite`. If no hook state exists it falls back to `~/.claude/tasks.json` (`{"count": N}`) for setups using the older standalone hook. That older hook read `$CLAUDE_TOOL_INPUT`, which Claude Code does not set (tool input arrives on stdin), so it likely never worked; replace it with `lens-hook.sh`.
 
 ## tokens vs context_bar
 

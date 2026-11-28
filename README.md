@@ -21,7 +21,14 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `session_id` | `#d02959` | `#d029` |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` |
 | `badges` | `high-effort · thinking` | `🔥🤔` |
-| `tasks` | `3 tasks` | `3` |
+| `tasks` | `3 tasks` | `3` (hook) |
+| `last_tool` | `Bash(npm test)` | `Bash` (hook) |
+| `waiting` | `⏸ needs permission 12s` | `⏸ perm` (hook) |
+| `compaction` | `2 compactions` | `⟲2` (hook) |
+| `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
+| `permission` | `plan mode` | `plan` (hook) |
+
+Modules marked (hook) need the optional hook from step 5.
 
 See [modules.md](modules.md) for the full reference including compact mode options and JSON field names.
 
@@ -68,6 +75,17 @@ Add to `~/.claude/settings.json`:
   }
 }
 ```
+
+### 5. Optional: hook-fed modules
+
+`last_tool`, `waiting`, `compaction`, `last_turn`, `permission` and `tasks` need data the status line doesn't receive. A small hook records it per session in `~/.claude/lens/`.
+
+```bash
+cp ~/.claude/skills/claude-lens/lens-hook.sh ~/.claude/lens-hook.sh
+chmod +x ~/.claude/lens-hook.sh
+```
+
+Then merge the `hooks` block from [hooks.json](hooks.json) into `~/.claude/settings.json` (SKILL.md has a jq one-liner that keeps your existing hooks) and restart Claude Code. Adding `"refreshInterval": 5` to the `statusLine` block keeps `last_turn` ticking while idle.
 
 ## Customisation
 
