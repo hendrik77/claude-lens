@@ -18,4 +18,35 @@ CONTEXT_BAR_COMPACT=percent    # percent (45%) | bar (▓▓░░ no label)
 TOKENS_COMPACT=numbers         # numbers (12k/200k) | percent (45%)
 RATE_LIMIT_WINDOW=seven_day    # seven_day | five_hour
 
+# Appearance
+THEME=default                  # default | mono | solarized | nerd-font (needs a Nerd Font)
+# ICONS=nerd                   # none | nerd — module icons (nerd-font theme turns this on)
+# NO_EMOJI=1                   # text badges (H+T) instead of 🔥🤔 — keeps width math exact
+
+# Context and rate-limit bars
+# BAR_FILLED="▓"               # e.g. "█", "#", "■"
+# BAR_EMPTY="░"                # e.g. "-", "·", "□"
+# BAR_WARN=50                  # % at which bars turn to the WARN color
+# BAR_CRIT=80                  # % at which bars turn to the CRIT color
+
+# Per-module color overrides (win over the theme). A spec is space-separated
+# words: color names (red, bright_blue, on_black), attributes (bold, dim,
+# italic, underline, reverse), hex (#268bd2), raw SGR (01;32, 38;5;136),
+# or "none". Set to "" to turn a module's color off.
+# COLOR_USER_HOST="bold green"
+# COLOR_WORKSPACE="bold blue"
+# COLOR_CWD="bold blue"
+# COLOR_GIT="magenta"
+# COLOR_MODEL="cyan"
+# COLOR_TOKENS="yellow"
+# COLOR_COST="#d33682"
+# COLOR_SESSION_ID="dim"
+# COLOR_TASKS="bright_yellow"
+# COLOR_BADGES="none"
+# COLOR_SEPARATOR="dim"
+# COLOR_OK="green"             # bar below BAR_WARN
+# COLOR_WARN="yellow"          # bar between BAR_WARN and BAR_CRIT
+# COLOR_CRIT="bold red"        # bar at or above BAR_CRIT
+# NO_COLOR=1 in the environment disables all color (https://no-color.org)
+
 # cost module uses .cost.total_cost_usd from Claude Code payload (no manual pricing needed)
