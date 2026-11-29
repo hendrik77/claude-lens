@@ -69,6 +69,9 @@ CONF_SCHEMA+=$'BAR_FILLED|text|1\n'
 CONF_SCHEMA+=$'BAR_EMPTY|text|1\n'
 CONF_SCHEMA+=$'BAR_WARN|int|0\n'
 CONF_SCHEMA+=$'BAR_CRIT|int|0\n'
+CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
+CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
+CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -913,6 +916,7 @@ lens_init_env() {
   LENS_CACHE="${CLAUDE_LENS_CACHE:-$LENS_DIR/cache}"
   case "$LENS_CONF" in */*) ;; *) LENS_CONF="./$LENS_CONF" ;; esac
   LENS_CONF_LOADED=""
+  PRESET="" MODULES_ADD="" MODULES_REMOVE=""   # config-only keys, never from the environment
   _ID_DONE="" _TASKS_DONE=""
   _detect_utf8
 }
@@ -1211,7 +1215,11 @@ lens_load_project() {
   [[ "$dir" == /* ]] || return 0
   dir=${dir%/}
   [[ -d "$dir/.claude" && ! -L "$dir/.claude" ]] || return 0
-  LENS_BASE_MODULES=$MODULES   # what the user's own config asked for
+  [[ -f "$dir/.claude/statusline.conf" || -f "$dir/.claude/statusline.local.conf" ]] || return 0
+  # The module list the user would get without the project layer (default <
+  # preset < global, including the global MODULES_ADD/REMOVE), worked out in a
+  # subshell so nothing leaks. One fork, and only when a project file exists.
+  LENS_BASE_MODULES=$( lens_apply_preset; lens_apply_defaults; printf '%s' "$MODULES" )
   LENS_PROJECT_ON=1
   _conf_parse "$dir/.claude/statusline.conf"
   _conf_parse "$dir/.claude/statusline.local.conf"
@@ -1221,8 +1229,8 @@ lens_load_project() {
 # lens_project_protect: runs after the defaults. A project file may not hide
 # the safety modules: any of permission/waiting that the user's own config
 # listed and that the project (MODULES) dropped is appended again. Nothing is
-# added that the user did not have. When presets arrive they should put their
-# module list into LENS_BASE_MODULES (if still empty) before this runs.
+# added that the user did not have. Also covers a project PRESET and
+# MODULES_REMOVE/MODULES_ADD, since it looks only at the final list.
 lens_project_protect() {
   [[ -n "$LENS_PROJECT_ON" ]] || return 0
   local m
@@ -1236,7 +1244,26 @@ lens_project_protect() {
 
 # 4. Presets (T3): fill settings the global config left unset, through _def.
 # >>> lens:preset
-lens_apply_preset() { :; }
+_preset_minimal() {
+  _def MODULES "workspace model context_bar"
+}
+_preset_coder() {
+  _def MODULES "workspace git model context_bar cost lines last_tool"
+  _def TOKENS_COMPACT percent
+}
+_preset_power_user() {
+  _def MODULES "workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"
+  _def SECOND_LINE_BREAK 7
+}
+# PRESET names are case-sensitive; unknown or empty means no preset.
+lens_apply_preset() {
+  case "${PRESET:-}" in
+    minimal)               _preset_minimal ;;
+    coder)                 _preset_coder ;;
+    power-user|power_user) _preset_power_user ;;
+  esac
+  return 0
+}
 # <<< lens:preset
 
 # 5. Defaults for everything still unset, and sanity checks of numbers.
@@ -1259,6 +1286,22 @@ lens_apply_defaults() {
   _def BAR_WARN 50
   _def BAR_CRIT 80
   # <<< lens:defaults
+  # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
+  # or default). Removal first, then additions are appended unless present.
+  if [[ -n "${MODULES_REMOVE:-}" || -n "${MODULES_ADD:-}" ]]; then
+    local _m _r _keep="" _skip _of=$-
+    set -f
+    for _m in $MODULES; do
+      _skip=0
+      for _r in ${MODULES_REMOVE:-}; do [[ "$_m" == "$_r" ]] && _skip=1; done
+      (( _skip )) || _keep+="${_keep:+ }$_m"
+    done
+    for _m in ${MODULES_ADD:-}; do
+      case " $_keep " in *" $_m "*) ;; *) _keep+="${_keep:+ }$_m" ;; esac
+    done
+    MODULES=$_keep
+    [[ "$_of" == *f* ]] || set +f
+  fi
   _int_or MAX_WIDTH 120
   _int_or SECOND_LINE_BREAK 0
   _int_or SESSION_NAME_MAX 16

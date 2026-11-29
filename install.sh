@@ -12,6 +12,7 @@
 #   --force                replace a status line that is not claude-lens
 #                          (the old one is saved and restored by --uninstall)
 #   --bin-dir DIR          also symlink DIR/claude-lens to the installed CLI
+#   --preset NAME          starter config uses PRESET=NAME (minimal, coder, power-user)
 #   -y                     do not ask for confirmation
 #   -h, --help             this text
 #
@@ -21,12 +22,12 @@
 SRC_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 
 DRY=0 UNINSTALL=0 PURGE=0 NO_HOOKS=0 FORCE=0 YES=0
-CLAUDE_DIR="" BIN_DIR=""
+CLAUDE_DIR="" BIN_DIR="" PRESET=""
 REFRESH=5 REFRESH_SET=0
 TMP=""
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 say() { printf '%s\n' "$*"; }
@@ -60,6 +61,9 @@ while [ $# -gt 0 ]; do
     --bin-dir)
       [ $# -ge 2 ] || usage_error "--bin-dir needs a directory"
       BIN_DIR=$2; shift ;;
+    --preset)
+      [ $# -ge 2 ] || usage_error "--preset needs a name (minimal, coder, power-user)"
+      PRESET=$2; shift ;;
     --refresh-interval)
       [ $# -ge 2 ] || usage_error "--refresh-interval needs a number"
       REFRESH=$2; REFRESH_SET=1; shift ;;
@@ -69,6 +73,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+case "$PRESET" in
+  ''|minimal|coder|power-user|power_user) ;;
+  *) usage_error "unknown preset: $PRESET (use minimal, coder or power-user)" ;;
+esac
 case "$REFRESH" in
   ''|*[!0-9]*) usage_error "--refresh-interval must be a whole number of seconds" ;;
 esac
@@ -448,8 +456,24 @@ do_install() {
   install_bin_link
   if [ ! -e "$CLAUDE_DIR/statusline.conf" ]; then
     say "${WOULD}create starter config $CLAUDE_DIR/statusline.conf"
-    [ "$DRY" -eq 1 ] || cp "$SRC_DIR/statusline.conf.example" "$CLAUDE_DIR/statusline.conf" ||
-      die "cannot write the starter config"
+    if [ "$DRY" -eq 0 ]; then
+      if [ -n "$PRESET" ]; then
+        # PRESET only fills keys the config leaves unset, so the keys a preset
+        # controls are commented out in the starter config.
+        # Keys each preset sets (keep in step with _preset_* in statusline-command.sh).
+        case "$PRESET" in
+          minimal) PRESET_KEYS="MODULES" ;;
+          coder) PRESET_KEYS="MODULES|TOKENS_COMPACT" ;;
+          *) PRESET_KEYS="MODULES|SECOND_LINE_BREAK" ;;
+        esac
+        sed -E -e "s/^# PRESET=.*/PRESET=$PRESET/" -e "s/^($PRESET_KEYS)=/# \\1=/" \
+            "$SRC_DIR/statusline.conf.example" >"$CLAUDE_DIR/statusline.conf" ||
+          die "cannot write the starter config"
+      else
+        cp "$SRC_DIR/statusline.conf.example" "$CLAUDE_DIR/statusline.conf" ||
+          die "cannot write the starter config"
+      fi
+    fi
   fi
   save_previous_statusline
   show_settings_plan

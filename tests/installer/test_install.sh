@@ -514,3 +514,65 @@ test_hooks_json_commands_use_rewritable_form() {
   bad=$(jq -r '[.hooks[][].hooks[].command | select(startswith("bash ~/.claude/") | not)] | length' "$ROOT/hooks.json")
   assert_eq "0" "$bad" "hooks.json command not in the 'bash ~/.claude/' form"
 }
+
+test_preset_option_sets_starter_config() {
+  setup
+  run_install --claude-dir "$D" --preset coder
+  assert_status 0 "$RC" "$OUT"
+  assert_eq "PRESET=coder" "$(grep -E '^PRESET=' "$D/statusline.conf")"
+  assert_eq "" "$(grep -E '^(MODULES|TOKENS_COMPACT)=' "$D/statusline.conf")" "coder's keys must be commented out"
+  out=$(env -i PATH="$PATH" HOME="$T/home" NO_COLOR=1 COLUMNS=200 "${TEST_BASH:-bash}" "$D/statusline-command.sh" <"$ROOT/tests/fixtures/payloads/full-subscriber.json")
+  assert_contains "$out" "claude-sonnet-4-6"
+}
+
+test_preset_alias_accepted() {
+  setup
+  run_install --claude-dir "$D" --preset power_user
+  assert_status 0 "$RC" "$OUT"
+  assert_eq "PRESET=power_user" "$(grep -E '^PRESET=' "$D/statusline.conf")"
+}
+
+test_preset_unknown_is_usage_error() {
+  setup
+  run_install --claude-dir "$D" --preset bogus
+  assert_status 2 "$RC" "$OUT"
+  assert_contains "$OUT" "unknown preset"
+  assert_eq "no" "$([ -e "$D" ] && echo yes || echo no)" "nothing installed"
+  run_install --claude-dir "$D" --preset
+  assert_status 2 "$RC" "$OUT"
+}
+
+test_preset_leaves_existing_config_alone() {
+  setup
+  mkdir -p "$D"
+  printf 'MODULES="cost"\n' >"$D/statusline.conf"
+  run_install --claude-dir "$D" --preset coder
+  assert_status 0 "$RC" "$OUT"
+  assert_eq 'MODULES="cost"' "$(cat "$D/statusline.conf")"
+}
+
+test_no_preset_starter_is_unchanged() {
+  setup
+  run_install --claude-dir "$D"
+  cmp -s "$ROOT/statusline.conf.example" "$D/statusline.conf" || fail "starter config differs"
+}
+
+test_preset_starter_comments_out_every_preset_key() {
+  local name fn k
+  for name in minimal coder power-user; do
+    setup
+    fn=_preset_${name//-/_}
+    run_install --claude-dir "$D" --preset "$name"
+    assert_status 0 "$RC" "$OUT"
+    assert_eq "PRESET=$name" "$(grep -E '^PRESET=' "$D/statusline.conf")"
+    while read -r k; do
+      assert_eq "" "$(grep -E "^$k=" "$D/statusline.conf")" "$name: $k must be commented out"
+    done <<EOT
+$(sed -n "/^$fn() {/,/^}/p" "$ROOT/statusline-command.sh" | sed -n 's/^ *_def \([A-Z_]*\) .*/\1/p')
+EOT
+    rm -rf "$T"
+  done
+  setup
+  run_install --claude-dir "$D" --preset minimal
+  assert_contains "$(cat "$D/statusline.conf")" "SECOND_LINE_BREAK=3" "minimal leaves SECOND_LINE_BREAK alone"
+}

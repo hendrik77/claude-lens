@@ -1,6 +1,17 @@
 # Claude Lens — status line configuration
 # Copy to ~/.claude/statusline.conf and adjust to taste.
 
+# Preset: a ready-made module list and layout. A preset only fills settings you
+# leave unset, so a MODULES= (or TOKENS_COMPACT=, SECOND_LINE_BREAK=) line below
+# wins over it; comment those lines out to use the preset as is.
+#   minimal     workspace model context_bar
+#   coder       workspace git model context_bar cost lines last_tool (TOKENS_COMPACT=percent)
+#   power-user  nearly every module, SECOND_LINE_BREAK=7 (power_user also works)
+# PRESET=coder
+# Tweak the module list (also on top of a preset) without rewriting it:
+# MODULES_ADD="rate_limit"       # appended to the final list
+# MODULES_REMOVE="git tokens"    # removed from the final list
+
 # Ordered list of active modules (space-separated, use _ not -)
 # cwd is an alternative to workspace — shows current dir instead of project root
 # More modules: session_name duration api_time lines version fast_mode output_style context_bar cwd

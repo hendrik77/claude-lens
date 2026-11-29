@@ -462,3 +462,57 @@ test_protection_is_inactive_without_project_config() {
   out=$(_cp_lib 'MODULES="model"; lens_load_project; lens_apply_defaults; lens_project_protect; echo "$MODULES"')
   assert_eq "model" "$out"
 }
+
+# ── cross-feature: presets (T3) and project config (T5) ────────────────────
+# _cp_full PRE: run PRE (global settings), then the whole layering pipeline
+_cp_full() {
+  _cp_lib 'PROJECT_CONFIG=1; WORKSPACE_DIR=$P; '"$1"'
+    lens_load_project; lens_apply_preset; lens_apply_defaults; lens_project_protect; echo "$MODULES"'
+}
+
+test_project_modules_beat_preset() {
+  _cp_setup
+  printf 'MODULES="cost model"\n' >"$P/.claude/statusline.conf"
+  assert_eq "cost model" "$(_cp_full 'PRESET=coder')"
+}
+
+test_project_preset_replaces_global_preset_list() {
+  _cp_setup
+  printf 'PRESET=minimal\n' >"$P/.claude/statusline.conf"
+  assert_eq "workspace model context_bar" "$(_cp_full 'PRESET=coder')"
+}
+
+test_project_preset_cannot_hide_permission_and_waiting() {
+  _cp_setup
+  printf 'PRESET=minimal\n' >"$P/.claude/statusline.conf"
+  assert_eq "workspace model context_bar permission waiting" "$(_cp_full 'PRESET=power-user')"
+}
+
+test_project_modules_remove_cannot_drop_protected() {
+  _cp_setup
+  printf 'MODULES_REMOVE="permission waiting cost"\n' >"$P/.claude/statusline.conf"
+  out=$(_cp_full 'MODULES="permission waiting cost model"')
+  assert_eq "model permission waiting" "$out"
+}
+
+test_global_modules_remove_still_works_and_sets_the_base() {
+  _cp_setup
+  printf 'MODULES_ADD="cost"\n' >"$P/.claude/statusline.conf"
+  # the user removed permission globally: the project must not add it back
+  out=$(_cp_full 'PRESET=power-user; MODULES_REMOVE="permission"')
+  case " $out " in *" permission "*) fail "permission came back: $out" ;; esac
+  case " $out " in *" waiting "*) ;; *) fail "waiting lost: $out" ;; esac
+}
+
+test_project_modules_remove_works_for_other_modules() {
+  _cp_setup
+  printf 'MODULES_REMOVE="cost"\n' >"$P/.claude/statusline.conf"
+  assert_eq "workspace git model context_bar lines last_tool" "$(_cp_full 'PRESET=coder')"
+}
+
+test_local_beats_project_with_presets() {
+  _cp_setup
+  printf 'PRESET=minimal\nMODULES_ADD="cost"\n' >"$P/.claude/statusline.conf"
+  printf 'PRESET=coder\n' >"$P/.claude/statusline.local.conf"
+  assert_eq "workspace git model context_bar cost lines last_tool" "$(_cp_full ':')"
+}
