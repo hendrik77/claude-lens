@@ -19,6 +19,13 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `context_bar` | `▓▓▓░░░░░ 22%` | `22%` |
 | `cost` | `~$1.68` | `$1.68` |
 | `session_id` | `#d02959` | `#d029` |
+| `session_name` | `verify-statusline-modules` | `verify-statusl…` |
+| `duration` | `⏱ 1h 05m` | `1h05m` |
+| `api_time` | `api 10m 12s` | `api 10m` |
+| `lines` | `+120 -37 lines` | `+120-37` |
+| `version` | `v2.1.332` | `v2.1` |
+| `fast_mode` | `fast` | `⚡` |
+| `output_style` | `style: Explanatory` | `Explanatory` |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` |
 | `badges` | `high-effort · thinking` | `🔥🤔` |
 | `tasks` | `3 tasks` | `3` (hook) |

@@ -8,17 +8,32 @@ MAX_WIDTH="${MAX_WIDTH:-120}"
 SECOND_LINE_BREAK="${SECOND_LINE_BREAK:-0}"
 
 INPUT=$(cat)
-CWD=$(echo "$INPUT"         | jq -r '.cwd // empty')
-TOKENS_USED=$(echo "$INPUT" | jq -r '.context_window.total_input_tokens // empty')
-TOKENS_MAX=$(echo "$INPUT"  | jq -r '.context_window.context_window_size // empty')
-MODEL=$(echo "$INPUT"       | jq -r '.model.id // empty')
-COST_USD=$(echo "$INPUT"       | jq -r '.cost.total_cost_usd // empty')
-SESSION=$(echo "$INPUT"        | jq -r '.session_id // empty')
-RATE_7D=$(echo "$INPUT"        | jq -r '.rate_limits.seven_day.used_percentage // empty')
-RATE_5H=$(echo "$INPUT"        | jq -r '.rate_limits.five_hour.used_percentage // empty')
-EFFORT=$(echo "$INPUT"         | jq -r '.effort.level // empty')
-THINKING=$(echo "$INPUT"       | jq -r '.thinking.enabled // empty')
-WORKSPACE_DIR=$(echo "$INPUT"  | jq -r '.workspace.project_dir // empty')
+# Parse every payload field in one jq call; @sh quotes values safely for eval.
+eval "$(printf '%s' "$INPUT" | jq -r '
+  def v(f): f // "" | tostring;
+  @sh "CWD=\(v(.cwd))",
+  @sh "TOKENS_USED=\(v(.context_window.total_input_tokens))",
+  @sh "TOKENS_MAX=\(v(.context_window.context_window_size))",
+  @sh "CONTEXT_PCT=\(v(.context_window.used_percentage))",
+  @sh "MODEL=\(v(.model.id))",
+  @sh "MODEL_NAME=\(v(.model.display_name))",
+  @sh "COST_USD=\(v(.cost.total_cost_usd))",
+  @sh "DURATION_MS=\(v(.cost.total_duration_ms))",
+  @sh "API_DURATION_MS=\(v(.cost.total_api_duration_ms))",
+  @sh "LINES_ADDED=\(v(.cost.total_lines_added))",
+  @sh "LINES_REMOVED=\(v(.cost.total_lines_removed))",
+  @sh "SESSION=\(v(.session_id))",
+  @sh "SESSION_NAME=\(v(.session_name))",
+  @sh "VERSION=\(v(.version))",
+  @sh "OUTPUT_STYLE=\(v(.output_style.name))",
+  @sh "PERMISSION_MODE=\(v(.permission_mode))",
+  @sh "FAST_MODE=\(v(.fast_mode))",
+  @sh "RATE_7D=\(v(.rate_limits.seven_day.used_percentage))",
+  @sh "RATE_5H=\(v(.rate_limits.five_hour.used_percentage))",
+  @sh "EFFORT=\(v(.effort.level))",
+  @sh "THINKING=\(v(.thinking.enabled))",
+  @sh "WORKSPACE_DIR=\(v(.workspace.project_dir))"
+' 2>/dev/null)"
 
 # ── hook state ─────────────────────────────────────────────────────────────
 # Written by lens-hook.sh (see hooks.json). Feeds last_tool, waiting,
@@ -35,6 +50,7 @@ if [[ "$SESSION" =~ ^[A-Za-z0-9_-]+$ && -s "$LENS_DIR/$SESSION.json" ]]; then
            | map(if . == null then "" else tostring end) | join("\u001f")' \
       "$LENS_DIR/$SESSION.json" 2>/dev/null)
 fi
+PERM_MODE="${PERMISSION_MODE:-$PERM_MODE}"
 
 C_RESET='\033[00m'
 C_USER='\033[01;32m'
@@ -98,6 +114,9 @@ render_git_compact() { render_git_full; }
 
 # ── model ──────────────────────────────────────────────────────────────────
 render_model_full() {
+  if [[ "${MODEL_FULL:-id}" == "display_name" && -n "$MODEL_NAME" ]]; then
+    printf "%s" "$MODEL_NAME"; return
+  fi
   [[ -z "$MODEL" ]] && return
   printf "%s" "$MODEL"
 }
@@ -105,6 +124,7 @@ render_model_compact() {
   [[ -z "$MODEL" ]] && return
   case "${MODEL_COMPACT:-family_version}" in
     full) printf "%s" "$MODEL" ;;
+    display_name) printf "%s" "${MODEL_NAME:-$MODEL}" ;;
     family_version)
       local family version
       family=$(printf '%s' "$MODEL" | sed 's/claude-\([a-z]*\)-.*/\1/')
@@ -123,6 +143,16 @@ render_model_compact() {
   esac
 }
 
+# Context usage %: prefer Claude Code's pre-calculated .context_window.used_percentage,
+# fall back to total_input_tokens / context_window_size.
+_context_pct() {
+  if [[ -n "$CONTEXT_PCT" ]]; then
+    awk "BEGIN {printf \"%.0f\", $CONTEXT_PCT}"
+  elif [[ -n "$TOKENS_USED" && -n "$TOKENS_MAX" && "$TOKENS_MAX" != "0" ]]; then
+    awk "BEGIN {printf \"%.0f\", ($TOKENS_USED / $TOKENS_MAX) * 100}"
+  fi
+}
+
 # ── tokens ─────────────────────────────────────────────────────────────────
 render_tokens_full() {
   [[ -z "$TOKENS_USED" || -z "$TOKENS_MAX" ]] && return
@@ -135,8 +165,7 @@ render_tokens_compact() {
   [[ -z "$TOKENS_USED" || -z "$TOKENS_MAX" ]] && return
   case "${TOKENS_COMPACT:-numbers}" in
     percent)
-      local pct
-      pct=$(awk "BEGIN {printf \"%.0f\", ($TOKENS_USED / $TOKENS_MAX) * 100}")
+      local pct; pct=$(_context_pct)
       printf "${C_TOKEN}%s%%${C_RESET}" "$pct"
       ;;
     *)
@@ -166,17 +195,17 @@ _bar_chars() {
   printf '%s' "$bar"
 }
 render_context_bar_full() {
-  [[ -z "$TOKENS_USED" || -z "$TOKENS_MAX" ]] && return
   local pct color bar
-  pct=$(awk "BEGIN {printf \"%.0f\", ($TOKENS_USED / $TOKENS_MAX) * 100}")
+  pct=$(_context_pct)
+  [[ -z "$pct" ]] && return
   color=$(_bar_color "$pct")
   bar=$(_bar_chars "$pct" 8)
   printf "${color}%s %s%%${C_RESET}" "$bar" "$pct"
 }
 render_context_bar_compact() {
-  [[ -z "$TOKENS_USED" || -z "$TOKENS_MAX" ]] && return
   local pct color
-  pct=$(awk "BEGIN {printf \"%.0f\", ($TOKENS_USED / $TOKENS_MAX) * 100}")
+  pct=$(_context_pct)
+  [[ -z "$pct" ]] && return
   color=$(_bar_color "$pct")
   case "${CONTEXT_BAR_COMPACT:-percent}" in
     bar) printf "${color}%s${C_RESET}" "$(_bar_chars "$pct" 4)" ;;
@@ -188,11 +217,6 @@ render_context_bar_compact() {
 # Uses pre-calculated .cost.total_cost_usd from Claude Code payload
 render_cost_full()    { [[ -z "$COST_USD" ]] && return; printf "~\$%.2f" "$COST_USD"; }
 render_cost_compact() { [[ -z "$COST_USD" ]] && return; printf "\$%.2f" "$COST_USD"; }
-
-# ── response_time ──────────────────────────────────────────────────────────
-# .response_time_ms is absent from Claude Code payload — module always hides
-render_response_time_full()    { return; }
-render_response_time_compact() { return; }
 
 # ── session_id ─────────────────────────────────────────────────────────────
 render_session_id_full()    { [[ -z "$SESSION" ]] && return; printf "#%s" "${SESSION:0:6}"; }
@@ -211,7 +235,8 @@ _fmt_dur() {
 }
 
 # ── permission ─────────────────────────────────────────────────────────────
-# Permission mode as last reported to lens-hook.sh. "default" hides.
+# .permission_mode from the payload if Claude Code fills it (it is null as of
+# 2.1.332), otherwise as last reported to lens-hook.sh. "default" hides.
 render_permission_full() {
   case "$PERM_MODE" in
     ""|default)        return ;;
@@ -308,6 +333,81 @@ render_last_turn_compact() {
     idle)    printf "%s ago" "$(_fmt_dur "$secs")" ;;
   esac
 }
+
+# ── session_name ───────────────────────────────────────────────────────────
+# .session_name is set once the session is named (/rename); hides otherwise
+render_session_name_full() { [[ -z "$SESSION_NAME" ]] && return; printf "%s" "$SESSION_NAME"; }
+render_session_name_compact() {
+  [[ -z "$SESSION_NAME" ]] && return
+  local max="${SESSION_NAME_MAX:-16}"
+  if (( ${#SESSION_NAME} > max )); then
+    printf "%s…" "${SESSION_NAME:0:$((max - 1))}"
+  else
+    printf "%s" "$SESSION_NAME"
+  fi
+}
+
+# ── duration / api_time ────────────────────────────────────────────────────
+# Formats milliseconds: full "1h 05m" / "4m 12s" / "37s", compact "1h05m" / "4m" / "37s"
+_fmt_ms() {
+  local ms=$1 mode=$2 s h m
+  s=$(( ${ms%.*} / 1000 )); h=$(( s / 3600 )); m=$(( (s % 3600) / 60 )); s=$(( s % 60 ))
+  if [[ "$mode" == "full" ]]; then
+    if   (( h > 0 )); then printf "%dh %02dm" "$h" "$m"
+    elif (( m > 0 )); then printf "%dm %02ds" "$m" "$s"
+    else                   printf "%ds" "$s"
+    fi
+  else
+    if   (( h > 0 )); then printf "%dh%02dm" "$h" "$m"
+    elif (( m > 0 )); then printf "%dm" "$m"
+    else                   printf "%ds" "$s"
+    fi
+  fi
+}
+render_duration_full()    { [[ -z "$DURATION_MS" ]] && return; printf "⏱ %s" "$(_fmt_ms "$DURATION_MS" full)"; }
+render_duration_compact() { [[ -z "$DURATION_MS" ]] && return; _fmt_ms "$DURATION_MS" compact; }
+render_api_time_full() {
+  [[ -z "$API_DURATION_MS" || "$API_DURATION_MS" == "0" ]] && return
+  printf "api %s" "$(_fmt_ms "$API_DURATION_MS" full)"
+}
+render_api_time_compact() {
+  [[ -z "$API_DURATION_MS" || "$API_DURATION_MS" == "0" ]] && return
+  printf "api %s" "$(_fmt_ms "$API_DURATION_MS" compact)"
+}
+
+# ── lines ──────────────────────────────────────────────────────────────────
+# Lines added/removed by Claude this session; hides until something changes
+render_lines_full() {
+  [[ -z "$LINES_ADDED" && -z "$LINES_REMOVED" ]] && return
+  [[ "${LINES_ADDED:-0}" == "0" && "${LINES_REMOVED:-0}" == "0" ]] && return
+  printf "${C_GREEN}+%s${C_RESET} ${C_RED}-%s${C_RESET} lines" "${LINES_ADDED:-0}" "${LINES_REMOVED:-0}"
+}
+render_lines_compact() {
+  [[ -z "$LINES_ADDED" && -z "$LINES_REMOVED" ]] && return
+  [[ "${LINES_ADDED:-0}" == "0" && "${LINES_REMOVED:-0}" == "0" ]] && return
+  printf "${C_GREEN}+%s${C_RESET}${C_RED}-%s${C_RESET}" "${LINES_ADDED:-0}" "${LINES_REMOVED:-0}"
+}
+
+# ── version ────────────────────────────────────────────────────────────────
+render_version_full()    { [[ -z "$VERSION" ]] && return; printf "v%s" "$VERSION"; }
+render_version_compact() { [[ -z "$VERSION" ]] && return; printf "v%s" "$(printf '%s' "$VERSION" | cut -d. -f1-2)"; }
+
+# ── fast_mode ──────────────────────────────────────────────────────────────
+# Shows only while fast mode is on
+render_fast_mode_full()    { [[ "$FAST_MODE" == "true" ]] && printf "fast"; }
+render_fast_mode_compact() { [[ "$FAST_MODE" == "true" ]] && printf "⚡"; }
+
+# ── output_style ───────────────────────────────────────────────────────────
+# Hides for the default style
+render_output_style_full() {
+  [[ -z "$OUTPUT_STYLE" || "$OUTPUT_STYLE" == "default" ]] && return
+  printf "style: %s" "$OUTPUT_STYLE"
+}
+render_output_style_compact() {
+  [[ -z "$OUTPUT_STYLE" || "$OUTPUT_STYLE" == "default" ]] && return
+  printf "%s" "$OUTPUT_STYLE"
+}
+
 
 # ── tasks ──────────────────────────────────────────────────────────────────
 # Open todos, from lens-hook.sh. Falls back to the older ~/.claude/tasks.json

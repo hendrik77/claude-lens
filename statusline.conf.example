@@ -3,6 +3,7 @@
 
 # Ordered list of active modules (space-separated, use _ not -)
 # cwd is an alternative to workspace — shows current dir instead of project root
+# More modules: session_name duration api_time lines version fast_mode output_style context_bar cwd
 MODULES="user_host workspace git model tokens cost session_id rate_limit badges tasks"
 # Hook-fed modules (need lens-hook.sh + hooks.json, see README):
 #   last_tool waiting compaction last_turn permission tasks
@@ -16,7 +17,9 @@ SECOND_LINE_BREAK=3    # wrap after module N onto line 2 (0 = disabled)
 # Per-module compact overrides
 USER_HOST_COMPACT=short_host   # short_host | user_only | initials
 CWD_COMPACT=basename           # basename | tilde | short (~/D/p)
-MODEL_COMPACT=family_version   # family_version (sonnet 4.6) | family (sonnet) | full (claude-sonnet-4-6)
+MODEL_FULL=id                  # id (claude-sonnet-4-6) | display_name (Sonnet 4.6)
+MODEL_COMPACT=family_version   # family_version (sonnet 4.6) | family (sonnet) | full (claude-sonnet-4-6) | display_name
+SESSION_NAME_MAX=16            # compact session_name length
 CONTEXT_BAR_COMPACT=percent    # percent (45%) | bar (▓▓░░ no label)
 TOKENS_COMPACT=numbers         # numbers (12k/200k) | percent (45%)
 RATE_LIMIT_WINDOW=seven_day    # seven_day | five_hour
