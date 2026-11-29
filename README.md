@@ -127,7 +127,7 @@ Options: `--theme NAME|all`, `--preset NAME|all`, `--config FILE|none`,
 and `MODULES=` line appended to a temporary copy, so your `COLOR_*` overrides
 still apply. The sample data is `examples/payload.json` with `cwd` set to the
 current directory (git shows real data) and `examples/lens-state.json` for the
-hook modules. Nothing is written outside a temp directory. Exit status: 0 ok,
+hook modules. Your config is sourced as is, so a `return` in it is harmless, but an `exit` stops the render and a `readonly THEME` blocks the theme switch. The render runs with a temporary `HOME` (your real `~/.claude/tasks.json` is not read). Nothing is written outside a temp directory. Exit status: 0 ok,
 1 bad input (config or payload unreadable), 2 usage error.
 
 ## Adding a new module

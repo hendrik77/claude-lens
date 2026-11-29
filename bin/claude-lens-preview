@@ -31,7 +31,7 @@ done
 DIR=$(cd "$(dirname "$self")" && pwd) || exit 1
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^$/p' "$self" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 die() { printf 'claude-lens preview: %s\n' "$*" >&2; exit 1; }
 usage_error() {
@@ -79,7 +79,7 @@ old_ifs=$IFS
 IFS=,
 for w in $WIDTH_OPT; do
   case "$w" in
-    ''|*[!0-9]*|0) IFS=$old_ifs; usage_error "--width needs positive whole numbers separated by commas, got '$WIDTH_OPT'" ;;
+    ''|*[!0-9]*|0|[0-9][0-9][0-9][0-9][0-9]*) IFS=$old_ifs; usage_error "--width needs positive whole numbers separated by commas, got '$WIDTH_OPT'" ;;
   esac
   WIDTHS="$WIDTHS $w"
 done
@@ -99,7 +99,7 @@ for c in "$DIR/../statusline-command.sh" "${HOME:-}/.claude/statusline-command.s
 done
 [ -n "$SCRIPT" ] || die "cannot find statusline-command.sh"
 EXAMPLES=""
-for c in "$DIR/../examples" "$DIR/examples"; do
+for c in "$DIR/../examples" "$DIR/examples" "${HOME:-}/.claude/claude-lens/examples"; do
   if [ -f "$c/payload.json" ]; then EXAMPLES=$c; break; fi
 done
 
@@ -112,6 +112,7 @@ cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 if [ -n "$PAYLOAD_OPT" ]; then
   [ -r "$PAYLOAD_OPT" ] && [ -f "$PAYLOAD_OPT" ] || die "cannot read payload file: $PAYLOAD_OPT"
@@ -132,7 +133,7 @@ else
     *) [ -f "$EXAMPLES/lens-state.json" ] && cp "$EXAMPLES/lens-state.json" "$TMP/lens/$sid.json" ;;
   esac
 fi
-mkdir -p "$TMP/lens"
+mkdir -p "$TMP/lens" "$TMP/home"
 
 : >"$TMP/base.conf"
 if [ "$CONFIG_OPT" != none ]; then
@@ -149,8 +150,8 @@ fi
 render_variant() {
   local label=$1 theme=$2 preset=$3 width=$4 q
   {
-    cat "$TMP/base.conf"
-    printf '\n'
+    # sourced, so a `return` in the user's config cannot skip the overrides
+    printf '. "%s"\n' "$TMP/base.conf"
     [ -z "$preset" ] || printf 'PRESET=%s\n' "$preset"
     [ -z "$theme" ] || printf 'THEME=%s\n' "$theme"
     if [ "$HAVE_MODULES" -eq 1 ]; then
@@ -165,6 +166,9 @@ render_variant() {
   fi
   (
     export CLAUDE_LENS_CONF="$TMP/variant.conf" CLAUDE_LENS_WIDTH="$width"
+    # keep the real ~/.claude/tasks.json out; git still reads the real global config
+    if [ -f "${HOME:-/nonexistent}/.gitconfig" ]; then export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"; fi
+    export HOME="$TMP/home"
     export CLAUDE_LENS_DIR="$TMP/lens" CLAUDE_LENS_CACHE="$TMP/cache"
     if [ -n "$NOW_ENV" ]; then export CLAUDE_LENS_NOW="$NOW_ENV"; else unset CLAUDE_LENS_NOW; fi
     if [ "$NOCOLOR" -eq 1 ]; then export NO_COLOR=1; else unset NO_COLOR; fi

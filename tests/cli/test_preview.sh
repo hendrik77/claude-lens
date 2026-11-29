@@ -120,7 +120,7 @@ test_preset_is_appended_to_config() {
   cp "$PV" "$T/fake/bin/claude-lens-preview"
   cp -R "$ROOT/examples" "$T/fake/examples"
   # shellcheck disable=SC2016  # expands in the stub
-  printf '#!/usr/bin/env bash\ncat "$CLAUDE_LENS_CONF"\n' >"$T/fake/statusline-command.sh"
+  printf '#!/usr/bin/env bash\ncat "$CLAUDE_LENS_CONF" "$(dirname "$CLAUDE_LENS_CONF")/base.conf"\n' >"$T/fake/statusline-command.sh"
   printf 'MODEL_FULL=display_name\n' >"$T/conf"
   OUT=$(cd "$T/proj" && env HOME="$T/home" TMPDIR="$T/tmp" "${TEST_BASH:-bash}" \
     "$T/fake/bin/claude-lens-preview" --config "$T/conf" --preset coder --theme mono \
@@ -268,4 +268,88 @@ test_installer_ships_preview_and_examples() {
   OUT=$(cd "$T/proj" && env HOME="$T/home" "${TEST_BASH:-bash}" \
     "$T/home/.claude/claude-lens/claude-lens" preview --config none --theme mono --no-color 2>&1)
   assert_contains "$OUT" "── theme: mono · width 120 ──"
+}
+
+test_config_with_return_keeps_overrides() {
+  setup
+  printf 'THEME=solarized\nMODULES="cwd"\nreturn 0\n' >"$T/conf"
+  run_pv --config "$T/conf" --theme mono --modules "model" --no-color
+  assert_status 0 "$RC" "$ERR"
+  assert_contains "$OUT" "── theme: mono · width 120 ──"
+  assert_contains "$OUT" "claude-sonnet-4-6"
+}
+
+test_return_in_config_theme_override() {
+  setup
+  printf 'COLOR_MODEL="38;5;196"\nMODULES="model"\nreturn 0\n' >"$T/conf"
+  run_pv --config "$T/conf" --theme all
+  assert_eq 4 "$(printf '%s\n' "$OUT" | grep -c "${PV_ESC}\[38;5;196m")"
+}
+
+test_real_tasks_json_not_shown() {
+  setup
+  printf '{"count": 77}\n' >"$T/home/.claude/tasks.json"
+  printf '{"session_id":"s1","model":{"id":"m1"}}\n' >"$T/p.json"
+  run_pv --config none --payload "$T/p.json" --modules "tasks model" --theme default --no-color
+  assert_status 0 "$RC" "$ERR"
+  assert_not_contains "$OUT" "77"
+  assert_contains "$OUT" "m1"
+}
+
+test_modules_injection_is_literal() {
+  setup
+  run_pv --config none --theme default --no-color --modules "model'; touch $T/pwned; echo '
+\$(touch $T/pwned2) \`touch $T/pwned3\`"
+  assert_status 0 "$RC" "$ERR"
+  [ ! -e "$T/pwned" ] && [ ! -e "$T/pwned2" ] && [ ! -e "$T/pwned3" ] || fail "modules value was executed"
+}
+
+test_every_flag_needs_a_value() {
+  setup
+  local f
+  for f in --theme --preset --config --payload --width --modules; do
+    run_pv "$f"
+    assert_status 2 "$RC" "$f"
+    assert_contains "$ERR" "$f needs a value"
+  done
+}
+
+test_width_capped() {
+  setup
+  run_pv --width 12345
+  assert_status 2 "$RC"
+  assert_contains "$ERR" "--width"
+}
+
+test_help_works_via_symlink() {
+  setup
+  ln -s "$PV" "$T/pv-link"
+  OUT=$(env HOME="$T/home" "${TEST_BASH:-bash}" "$T/pv-link" --help 2>&1)
+  assert_contains "$OUT" "claude-lens preview"
+}
+
+test_sigterm_cleans_up() {
+  setup
+  mkdir -p "$T/fake/bin"
+  cp "$PV" "$T/fake/bin/claude-lens-preview"
+  cp -R "$ROOT/examples" "$T/fake/examples"
+  printf '#!/usr/bin/env bash\nsleep 2\n' >"$T/fake/statusline-command.sh"
+  (cd "$T/proj" && env HOME="$T/home" TMPDIR="$T/tmp" "${TEST_BASH:-bash}" \
+    "$T/fake/bin/claude-lens-preview" --config none --theme mono >/dev/null 2>&1 &
+   echo $! >"$T/pid")
+  sleep 1
+  kill -HUP "$(cat "$T/pid")" 2>/dev/null
+  sleep 3
+  assert_empty "$(ls -A "$T/tmp")" "temp directory left after SIGHUP"
+}
+
+test_examples_candidate_installed_dir() {
+  setup
+  mkdir -p "$T/inst/claude-lens"
+  cp "$ROOT/bin/claude-lens-preview" "$T/inst/claude-lens/"
+  cp -R "$ROOT/examples" "$T/inst/claude-lens/examples"
+  cp "$ROOT/statusline-command.sh" "$T/inst/statusline-command.sh"
+  OUT=$(cd "$T/proj" && env HOME="$T/home" TMPDIR="$T/tmp" "${TEST_BASH:-bash}" \
+    "$T/inst/claude-lens/claude-lens-preview" --config none --theme mono --no-color 2>&1)
+  assert_contains "$OUT" "── theme: mono"
 }
