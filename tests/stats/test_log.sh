@@ -138,3 +138,24 @@ test_statusline_writes_cost_snapshot_only_when_enabled_and_changed() {
   CLAUDE_LENS_NOW=1700000000 "$TEST_BASH" "$ROOT/statusline-command.sh" <<<"$payload" >/dev/null
   assert_eq "250 5000 3 1" "$(cat "$CLAUDE_LENS_DIR/s1.cost")"
 }
+
+test_oversized_retention_does_not_break_state() {
+  _s_setup
+  STATS_RETENTION_DAYS=99999999999999 _ev 1700000000 '{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}'
+  assert_file_exists "$CLAUDE_LENS_DIR/s1.json"
+  mkdir -p "$CLAUDE_LENS_DIR/stats"
+  STATS_RETENTION_DAYS=99999 _ev 1700000001 '{"session_id":"s2","hook_event_name":"SessionStart","source":"startup"}'
+  assert_file_exists "$CLAUDE_LENS_DIR/s2.json"
+}
+
+test_log_never_contains_prompt_input_or_paths() {
+  _s_setup
+  mkdir -p "$CLAUDE_LENS_DIR/stats"
+  _ev 1 '{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"SECRETPROMPT"}'
+  _ev 2 '{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"/home/SECRETPATH/x","command":"SECRETCMD","content":"SECRETBODY"},"cwd":"/SECRETCWD"}'
+  _ev 3 '{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"SECRETCMD"},"error":"SECRETERR"}'
+  _ev 4 '{"session_id":"s1","hook_event_name":"Notification","message":"SECRETMSG"}'
+  _ev 5 '{"session_id":"s1","hook_event_name":"Stop"}'
+  assert_not_contains "$(_log)" "SECRET"
+  assert_eq "4" "$(_log | wc -l | tr -d ' ')"
+}

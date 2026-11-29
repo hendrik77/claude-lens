@@ -53,7 +53,7 @@ if [[ -d "$LENS_DIR/stats" ]]; then
   case "$COST" in ""|*[!0-9]*) COST="" ;; esac
 fi
 RETAIN=${STATS_RETENTION_DAYS:-90}
-case "$RETAIN" in ""|*[!0-9]*) RETAIN=90 ;; esac
+case "$RETAIN" in ""|*[!0-9]*|??????*) RETAIN=90 ;; esac
 
 # The event goes in on stdin (it can be large); the old state is small.
 # Output lines: local date, retention cutoff date, new state, stats line (only
@@ -139,7 +139,7 @@ OUT=$(printf '%s' "$INPUT" | jq -cr --argjson now "$NOW" --argjson s "$OLD" \
       .turn_ended_at = $now | .waiting = false
 
     else . end
-  | (day($now), day($now - $retain * 86400), ., ($line // empty))
+  | (day($now), (try day($now - $retain * 86400) catch ""), ., ($line // empty))
 ' 2>/dev/null) || exit 0
 
 {

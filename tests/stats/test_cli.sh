@@ -169,3 +169,30 @@ test_dispatcher_runs_stats() {
   OUT=$("$TEST_BASH" "$ROOT/bin/claude-lens" stats today --json)
   assert_eq "2" "$(printf '%s' "$OUT" | jq .sessions)"
 }
+
+test_disable_merges_into_existing_stats_off() {
+  _c_setup
+  mkdir -p "$CLAUDE_LENS_DIR/stats.off"
+  echo old >"$CLAUDE_LENS_DIR/stats.off/2023-11-13.jsonl"
+  echo keep >"$CLAUDE_LENS_DIR/stats.off/2023-11-12.jsonl"
+  echo new >"$CLAUDE_LENS_DIR/stats/2023-11-13.jsonl"
+  echo new2 >"$CLAUDE_LENS_DIR/stats/2023-11-14.jsonl"
+  _run_stats --disable
+  assert_status 0 "$RC"
+  [ ! -d "$CLAUDE_LENS_DIR/stats" ] || fail "stats dir still there"
+  assert_eq "old" "$(cat "$CLAUDE_LENS_DIR/stats.off/2023-11-13.jsonl")"
+  assert_eq "keep" "$(cat "$CLAUDE_LENS_DIR/stats.off/2023-11-12.jsonl")"
+  assert_eq "new2" "$(cat "$CLAUDE_LENS_DIR/stats.off/2023-11-14.jsonl")"
+  assert_eq "new" "$(cat "$CLAUDE_LENS_DIR/stats.off/2023-11-13.jsonl.1")"
+}
+
+test_enable_disable_reject_other_arguments() {
+  _c_setup
+  _run_stats --enable today
+  assert_status 2 "$RC"
+  _run_stats --disable --json
+  assert_status 2 "$RC"
+  _run_stats --enable 2023-11-13
+  assert_status 2 "$RC"
+  [ -d "$CLAUDE_LENS_DIR/stats" ] || fail "stats dir changed"
+}

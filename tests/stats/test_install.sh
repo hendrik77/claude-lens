@@ -60,3 +60,16 @@ test_dry_run_creates_nothing() {
   assert_contains "$OUT" "turn on stats"
   [ ! -e "$D" ] || fail "dry run created $D"
 }
+
+test_no_stats_merges_into_existing_stats_off() {
+  _i_setup
+  _i_run --claude-dir "$D" --stats
+  mkdir -p "$D/lens/stats.off"
+  echo old >"$D/lens/stats.off/2023-11-14.jsonl"
+  echo new >"$D/lens/stats/2023-11-14.jsonl"
+  _i_run --claude-dir "$D" --no-stats
+  assert_status 0 "$RC" "$OUT"
+  assert_eq "old" "$(cat "$D/lens/stats.off/2023-11-14.jsonl")"
+  assert_eq "new" "$(cat "$D/lens/stats.off/2023-11-14.jsonl.1")"
+  [ ! -d "$D/lens/stats" ] || fail "stats dir still there"
+}

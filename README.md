@@ -117,7 +117,7 @@ An optional, local-only daily log of your usage. It is off by default.
 ./install.sh --stats          # or: claude-lens stats --enable
 claude-lens stats             # today; also: yesterday, week, month, 2026-11-29
 claude-lens stats week --json
-claude-lens stats --disable   # keeps the logs (--disable --purge deletes them)
+claude-lens stats --disable   # renames stats/ to stats.off/, keeping the logs (--purge deletes them)
 ```
 
 While `~/.claude/lens/stats/` exists, the hook appends one JSON line per event

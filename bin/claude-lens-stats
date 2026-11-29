@@ -18,7 +18,21 @@ usage() {
 }
 die() { printf 'claude-lens stats: %s\n' "$*" >&2; exit 1; }
 
-RANGE=today JSON=0 ACTION="" PURGE=0
+# Move the files of $1 into $2 without overwriting: a clashing name gets a
+# numeric suffix. Then remove $1.
+merge_stats_dir() {
+  local f n t k
+  mkdir -p "$2" || return 1
+  for f in "$1"/*; do
+    [ -e "$f" ] || continue
+    n=${f##*/} t="$2/$n" k=1
+    while [ -e "$t" ]; do t="$2/$n.$k"; k=$((k + 1)); done
+    mv "$f" "$t" || return 1
+  done
+  rmdir "$1"
+}
+
+RANGE=today RANGE_SET=0 JSON=0 ACTION="" PURGE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -26,13 +40,18 @@ while [ $# -gt 0 ]; do
     --enable) ACTION=enable ;;
     --disable) ACTION=disable ;;
     --purge) PURGE=1 ;;
-    today|yesterday|week|month) RANGE=$1 ;;
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) RANGE=$1 ;;
+    today|yesterday|week|month) RANGE=$1 RANGE_SET=1 ;;
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) RANGE=$1 RANGE_SET=1 ;;
     *) printf "claude-lens stats: unknown argument '%s'\n" "$1" >&2; usage >&2; exit 2 ;;
   esac
   shift
 done
 [ "$PURGE" -eq 0 ] || [ "$ACTION" = disable ] || { echo "claude-lens stats: --purge only works with --disable" >&2; exit 2; }
+
+if [ -n "$ACTION" ] && { [ "$RANGE_SET" -eq 1 ] || [ "$JSON" -eq 1 ]; }; then
+  echo "claude-lens stats: --$ACTION cannot be combined with a range or --json" >&2
+  exit 2
+fi
 
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
@@ -54,8 +73,7 @@ case "$ACTION" in
       rm -rf "$ON" "$OFF"
       echo "stats are off; logs deleted"
     elif [ -d "$ON" ]; then
-      rm -rf "$OFF"
-      mv "$ON" "$OFF" || die "cannot rename $ON"
+      merge_stats_dir "$ON" "$OFF" || die "cannot move $ON to $OFF"
       echo "stats are off; logs are kept in $OFF (use --disable --purge to delete them)"
     else
       echo "stats are off"

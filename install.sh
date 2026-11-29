@@ -450,6 +450,20 @@ install_bin_link() {
 # Stats switch (ADR-0008): logging is on while lens/stats/ exists. The
 # SessionEnd hook it needs comes from hooks.json, which the settings merge
 # re-applies on every run.
+# Move the files of $1 into $2 without overwriting: a clashing name gets a
+# numeric suffix. Then remove $1.
+merge_stats_dir() {
+  local f n t k
+  mkdir -p "$2" || return 1
+  for f in "$1"/*; do
+    [ -e "$f" ] || continue
+    n=${f##*/} t="$2/$n" k=1
+    while [ -e "$t" ]; do t="$2/$n.$k"; k=$((k + 1)); done
+    mv "$f" "$t" || return 1
+  done
+  rmdir "$1"
+}
+
 apply_stats() {
   local on="$CLAUDE_DIR/lens/stats" off="$CLAUDE_DIR/lens/stats.off"
   case "$STATS" in
@@ -466,8 +480,7 @@ apply_stats() {
       say "${WOULD}turn off stats (logs kept in $off)"
       [ "$DRY" -eq 1 ] && return 0
       if [ -d "$on" ]; then
-        rm -rf "$off"
-        mv "$on" "$off" || die "cannot rename $on"
+        merge_stats_dir "$on" "$off" || die "cannot move $on to $off"
       fi ;;
   esac
   return 0
