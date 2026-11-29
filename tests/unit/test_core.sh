@@ -296,7 +296,7 @@ case "\$*" in *rev-parse*) echo main ;; esac
 EOF
   chmod +x "$H/bin/git"
   _lens NO_COLOR=1 PATH="$H/bin:$PATH" MODULES=git >/dev/null
-  assert_contains "$(cat "$H/gitlog")" 'locks=0 args=-C /work/demo/app status --porcelain'
+  assert_contains "$(cat "$H/gitlog")" 'locks=0 args=-c core.fsmonitor= -C /work/demo/app status --porcelain=v2 --branch'
 }
 
 # ── lens-hook.sh ───────────────────────────────────────────────────────────
