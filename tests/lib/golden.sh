@@ -18,8 +18,10 @@
 #   COLUMNS     terminal width (also exported as STUB_COLS for the tput stub)
 #   LOCALE      utf8 (default) | C | a locale name; the case is skipped when
 #               the locale is not installed
-#   GIT_FIXTURE clean | dirty | untracked | detached | branch; builds a repo
-#               at @REPO@ before the run
+#   GIT_FIXTURE clean | dirty | untracked | detached | branch | longbranch |
+#               ahead-behind (main, 2 ahead / 1 behind a local bare remote) |
+#               worktree (linked worktree on branch wt); builds a repo at
+#               @REPO@ before the run
 #   FAKE_NOW    epoch returned by the date stub and passed as CLAUDE_LENS_NOW
 #               (default 1700000000)
 #
@@ -57,10 +59,11 @@ golden_locale() {
 
 # golden_build_repo KIND DIR
 golden_build_repo() {
-  local kind="$1" dir="$2"
-  mkdir -p "$dir" || return 1
+  local kind="$1" dir="$2" base="$2"
+  [ "$kind" = worktree ] && base="$dir-main"
+  mkdir -p "$base" || return 1
   (
-    cd "$dir" || exit 1
+    cd "$base" || exit 1
     # keep the developer's git config out of the fixture
     export HOME="$dir" GIT_CONFIG_GLOBAL=/dev/null
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
@@ -77,6 +80,21 @@ golden_build_repo() {
       untracked) : >b.txt ;;
       detached)  git checkout -q --detach ;;
       branch)    git checkout -q -b feature/x ;;
+      longbranch) git checkout -q -b feature/very-long-branch-name-for-testing ;;
+      ahead-behind)
+        git clone -q --bare . "$dir-remote.git" || exit 1
+        git remote add origin "$dir-remote.git"
+        git fetch -q origin
+        git branch -q -u origin/main
+        git clone -q "$dir-remote.git" "$dir-other" || exit 1
+        ( cd "$dir-other" || exit 1
+          printf 'upstream\n' >u.txt; git add u.txt
+          git -c commit.gpgsign=false commit -q -m upstream && git push -q origin main ) || exit 1
+        git fetch -q origin
+        git -c commit.gpgsign=false commit -q --allow-empty -m l1 || exit 1
+        git -c commit.gpgsign=false commit -q --allow-empty -m l2 || exit 1 ;;
+      worktree)
+        git worktree add -q -b wt "$dir" || exit 1 ;;
     esac
   ) >/dev/null 2>&1
 }

@@ -40,7 +40,8 @@ _RE_FAMILY='claude-([a-z]*)-(.*)$'
 # >>> lens:color-roles
 COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
   PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
-  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT"
+  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT
+  GIT_DIRTY"
 # <<< lens:color-roles
 
 # Settings table, one "KEY|type|project_ok" line per key. Types: modules,
@@ -72,6 +73,13 @@ CONF_SCHEMA+=$'BAR_CRIT|int|1\n'
 CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
 CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
 CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
+CONF_SCHEMA+=$'GIT_CACHE_TTL|int|0\n'
+CONF_SCHEMA+=$'GIT_UNTRACKED|bool|1\n'
+CONF_SCHEMA+=$'GIT_AHEAD_BEHIND|bool|1\n'
+CONF_SCHEMA+=$'GIT_DIRTY_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_AHEAD_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_BEHIND_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_BRANCH_MAX|int|1\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -460,19 +468,130 @@ _mod_cwd_compact() {
 }
 
 # ── git ────────────────────────────────────────────────────────────────────
+# One `git status --porcelain=v2 --branch` per refresh, cached for GIT_CACHE_TTL
+# seconds in $LENS_CACHE/git-<hash of CWD> (ADR-0007). A cache hit forks nothing.
 # GIT_OPTIONAL_LOCKS=0 is `git --no-optional-locks` (git 2.15+; older git
 # ignores the variable): a status line must not take the index lock.
-_mod_git_full() {
+# `-c core.fsmonitor=false`: a repo's fsmonitor hook must not run from here.
+
+# _git_key STRING -> REPLY: 16 hex digits, two 32-bit rolling hashes in pure
+# bash (no cksum fork). Collisions are caught by the cwd stored in the entry.
+_git_key() {
+  local s=$1 i c o h1=5381 h2=0
+  for (( i = 0; i < ${#s}; i++ )); do
+    c=${s:i:1}
+    printf -v o '%d' "'$c"
+    h1=$(( (h1 * 33 + o) & 0xFFFFFFFF ))
+    h2=$(( (h2 * 131 + o + 7) & 0xFFFFFFFF ))
+  done
+  printf -v REPLY '%08x%08x' "$h1" "$h2"
+}
+
+# _git_refresh -> G_STATE (repo|norepo) G_HEAD G_AHEAD G_BEHIND G_DIRTY G_GITDIR
+_git_refresh() {
+  local out line oid="" head="" no_untracked="" gd
+  G_STATE=norepo G_HEAD="" G_AHEAD=0 G_BEHIND=0 G_DIRTY=0 G_GITDIR="-"
+  [[ "$GIT_UNTRACKED" == 0 ]] && no_untracked=1
+  out=$(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -C "$CWD" \
+          status --porcelain=v2 --branch ${no_untracked:+-uno} 2>/dev/null) || return 0
+  G_STATE=repo
+  while IFS= read -r line; do
+    case "$line" in
+      "# branch.oid "*)  oid=${line#"# branch.oid "} ;;
+      "# branch.head "*) head=${line#"# branch.head "} ;;
+      "# branch.ab "*)
+        line=${line#"# branch.ab +"}
+        G_AHEAD=${line%% *}; G_BEHIND=${line#* -} ;;
+      "#"*) ;;
+      *) G_DIRTY=1; break ;;
+    esac
+  done <<<"$out"
+  [[ "$G_AHEAD" =~ $_RE_UINT && "$G_BEHIND" =~ $_RE_UINT ]] || { G_AHEAD=0; G_BEHIND=0; }
+  if [[ "$head" == "(detached)" || -z "$head" ]]; then head=${oid:0:7}; fi
+  [[ -n "$head" && "$head" != "(initial)" ]] || head=HEAD
+  G_HEAD=$head
+  # --git-dir is relative to the -C directory in a top-level checkout. It is
+  # per worktree for linked worktrees; --absolute-git-dir needs git 2.13.
+  if gd=$(git -C "$CWD" rev-parse --git-dir 2>/dev/null) && [[ -n "$gd" ]]; then
+    [[ "$gd" == /* ]] || gd="$CWD/$gd"
+    G_GITDIR=$gd
+  fi
+}
+
+# _git_load: sets G_* from the cache when it is valid, else refreshes (and
+# rewrites the cache). Valid = same cwd and GIT_UNTRACKED, younger than
+# GIT_CACHE_TTL and not older than the git dir's index, HEAD, logs/HEAD or
+# FETCH_HEAD (`-nt` is a builtin; no stat portability issue).
+_git_load() {
+  local file="" ver ep gd u st hd a b d cw tmp
+  if (( GIT_CACHE_TTL > 0 )); then
+    _git_key "$CWD"; file="$LENS_CACHE/git-$REPLY"
+    if [[ -r "$file" ]] && {
+         IFS=' ' read -r ver ep gd
+         IFS=$'\t' read -r u st hd a b d cw
+       } <"$file" 2>/dev/null &&
+       [[ "$ver" == v1 && "$ep" =~ $_RE_UINT && "$cw" == "$CWD" &&
+          "$u" == "$GIT_UNTRACKED" && ( "$st" == repo || "$st" == norepo ) &&
+          "$a" =~ $_RE_UINT && "$b" =~ $_RE_UINT && "$d" =~ $_RE_UINT ]] &&
+       (( NOW >= ep && NOW - ep < GIT_CACHE_TTL )); then
+      if [[ "$gd" == "-" ]] || ! [[ "$gd/index" -nt "$file" || "$gd/HEAD" -nt "$file" ||
+            "$gd/logs/HEAD" -nt "$file" || "$gd/FETCH_HEAD" -nt "$file" ]]; then
+        G_STATE=$st G_HEAD=$hd G_AHEAD=$a G_BEHIND=$b G_DIRTY=$d
+        return 0
+      fi
+    fi
+  fi
+  _git_refresh
+  [[ -n "$file" ]] || return 0
+  # best effort, atomic: an unwritable cache directory just means no cache
+  [[ -d "$LENS_CACHE" ]] || mkdir -p "$LENS_CACHE" 2>/dev/null || return 0
+  tmp="$file.$$"
+  { printf 'v1 %s %s\n' "$NOW" "$G_GITDIR"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$GIT_UNTRACKED" "$G_STATE" "${G_HEAD:--}" \
+      "$G_AHEAD" "$G_BEHIND" "$G_DIRTY" "$CWD"
+  } 2>/dev/null >"$tmp"
+  mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  return 0
+}
+
+# _git_render compact|full
+_git_render() {
+  local mode=$1 head tail="" ab="" dc plain
   REPLY=""
   [[ -z "$CWD" ]] && return 0
-  local branch dirty
-  branch=$(git -C "$CWD" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
-  IFS= read -r dirty < <(GIT_OPTIONAL_LOCKS=0 git -C "$CWD" status --porcelain 2>/dev/null)
-  [[ -n "$dirty" ]] && branch+="*"
+  _git_load
+  [[ "$G_STATE" == repo ]] || { REPLY=""; return 0; }
+  head=$G_HEAD
+  if [[ "$mode" == compact ]] && (( GIT_BRANCH_MAX > 0 )); then
+    _vlen "$head"
+    if (( REPLY > GIT_BRANCH_MAX )); then
+      _trunc "$head" $(( GIT_BRANCH_MAX - 1 )); head="${REPLY}…"
+    fi
+  fi
+  [[ "$G_DIRTY" == 1 ]] && tail=$GIT_DIRTY_SYMBOL
+  if [[ "$GIT_AHEAD_BEHIND" != 0 ]]; then
+    (( G_AHEAD > 0 )) && ab="${GIT_AHEAD_SYMBOL}${G_AHEAD}"
+    (( G_BEHIND > 0 )) && ab+="${GIT_BEHIND_SYMBOL}${G_BEHIND}"
+    if [[ -n "$ab" ]]; then
+      [[ "$mode" == full ]] && tail+=" "
+      tail+=$ab
+    fi
+  fi
   _icon git
-  _paint GIT "${REPLY}${branch}"
+  # COLOR_GIT_DIRTY falls back to the GIT colour unless declared (even empty)
+  dc=$CLR_GIT
+  declare -p COLOR_GIT_DIRTY >/dev/null 2>&1 && dc=$CLR_GIT_DIRTY
+  if [[ -z "$tail" || "$dc" == "$CLR_GIT" ]]; then
+    _paint GIT "${REPLY}${head}${tail}"
+    return 0
+  fi
+  plain=$REPLY
+  _paint GIT "${plain}${head}"; head=$REPLY
+  if [[ -n "$dc" ]]; then REPLY="${dc}${tail}${C_RESET}"; else REPLY=$tail; fi
+  REPLY="${head}${REPLY}"
 }
-_mod_git_compact() { _mod_git_full; }
+_mod_git_full() { _git_render full; }
+_mod_git_compact() { _git_render compact; }
 
 # ── model ──────────────────────────────────────────────────────────────────
 _mod_model_full() {
@@ -1074,6 +1193,11 @@ lens_apply_defaults() {
   _def THEME default
   _def BAR_WARN 50
   _def BAR_CRIT 80
+  _def GIT_UNTRACKED 1
+  _def GIT_AHEAD_BEHIND 1
+  _def GIT_DIRTY_SYMBOL "*"
+  _def GIT_AHEAD_SYMBOL "↑"
+  _def GIT_BEHIND_SYMBOL "↓"
   # <<< lens:defaults
   # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
   # or default). Removal first, then additions are appended unless present.
@@ -1097,6 +1221,8 @@ lens_apply_defaults() {
   _int_or LAST_TOOL_MAX 30
   _int_or BAR_WARN 50
   _int_or BAR_CRIT 80
+  _int_or GIT_CACHE_TTL 5
+  _int_or GIT_BRANCH_MAX 24
   case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
 }
 

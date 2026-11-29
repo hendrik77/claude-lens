@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `user_host` | `user@host` | `u@host` | `$USER`/`$HOSTNAME` (`whoami`/`hostname` as fallback) | ✓ always |
 | `cwd` | `/home/user/dev/myproject` | `myproject` | `.cwd` | ✓ confirmed |
-| `git` | `main*` | `main*` | git CLI | ✓ script |
+| `git` | `main* ↑2↓1` | `main*↑2↓1` | git CLI | ✓ script |
 | `model` | `claude-sonnet-4-6` | `sonnet 4.6` | `.model.id`, `.model.display_name` | ✓ confirmed |
 | `tokens` | `45k/200k tokens` | `45k/200k` | `.context_window.*` | ✓ confirmed |
 | `context_bar` | `▓▓▓▓░░░░ 45%` | `45%` | `.context_window.used_percentage` | ✓ confirmed |
@@ -72,6 +72,24 @@ Modules marked **✓ hook** need `lens-hook.sh` wired in (see below) and hide un
 - `percent` (default) — `45%`
 - `bar` — `▓▓░░` (4-char bar, no label)
 
+## git module
+
+Shows the branch (the short sha when HEAD is detached), `*` when the working tree has changes (untracked files included), and `↑N↓M` when ahead of or behind the upstream. A clean repo that is in sync shows just the branch; outside a repo the module is hidden. One `git status --porcelain=v2 --branch` runs per refresh, with `GIT_OPTIONAL_LOCKS=0` and `-c core.fsmonitor=false`, so the status line never takes the index lock or runs a repo's fsmonitor hook.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `GIT_CACHE_TTL` | `5` | seconds a result is reused; `0` turns the cache off. Global config only |
+| `GIT_UNTRACKED` | `1` | `0` ignores untracked files (`-uno`; faster in big trees) |
+| `GIT_AHEAD_BEHIND` | `1` | `0` hides `↑`/`↓` (the v1.0 output) |
+| `GIT_DIRTY_SYMBOL` | `*` | |
+| `GIT_AHEAD_SYMBOL` | `↑` | |
+| `GIT_BEHIND_SYMBOL` | `↓` | |
+| `GIT_BRANCH_MAX` | `24` | compact mode only; longer names are cut to fit with `…`; `0` = no limit |
+
+`COLOR_GIT_DIRTY` colours the dirty marker and the ahead/behind part; if it is not set, the `GIT` colour is used for the whole module. Setting it to an empty string leaves that part uncoloured.
+
+The result is cached in `~/.claude/lens/cache/git-<hash of cwd>` (see ADR-0007) and dropped early when the repo's `index`, `HEAD`, `logs/HEAD` or `FETCH_HEAD` is newer than the cache file, so commits, `git add` and fetches show immediately. Plain edits to tracked files show after at most `GIT_CACHE_TTL` seconds. In a linked worktree a `git fetch` is seen after the TTL (FETCH_HEAD lives in the main repo). "Not a repo" is cached too.
+
 ## Presets
 
 `PRESET=minimal|coder|power-user` (`power_user` also works) picks a ready-made
@@ -112,7 +130,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, `GIT_DIRTY` (marker and ahead/behind of `git`; falls back to `GIT`), plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
