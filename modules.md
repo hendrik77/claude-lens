@@ -288,6 +288,14 @@ Helpers for these functions: `paint ROLE TEXT` (color by role, plain when the ro
 
 Notes: the config is sourced at top level when the script runs, so `declare`, `typeset` and `export` in it behave as in 1.0. `render_*` errors are discarded. Names starting with `_` or `lens_` belong to the script and are reserved: do not define functions or variables with those prefixes. A config that defines `main`, `paint`, `icon` or `glyph` only changes what its own functions see; rendering does not use them.
 
+## Per-project config
+
+Opt in with `PROJECT_CONFIG=1` in the **global** `~/.claude/statusline.conf` (default off). The status line then reads `<project>/.claude/statusline.conf` and `<project>/.claude/statusline.local.conf` (the second wins; keep it out of git), where `<project>` is the payload's `workspace.project_dir`, else the current directory. Order: built-in < preset < global < project < project-local.
+
+These files are **not run as bash**. They are parsed line by line: `KEY=value`, `KEY="value"` or `KEY='value'` (optionally after `export`), `#` comments, CRLF fine. `$(...)`, backticks and `$VAR` stay literal text. Only the first 200 lines are read; the file must be a regular file (no symlink, FIFO or device). Control characters are removed from values and a value that does not fit its type is ignored.
+
+Allowed keys: `MODULES`, `MODULES_ADD`, `MODULES_REMOVE`, `PRESET`, `SEPARATOR`, `MAX_WIDTH`, `SECOND_LINE_BREAK`, the `*_COMPACT`/`MODEL_FULL`/`*_MAX` options, `THEME`, `ICONS`, `NO_EMOJI`, `BAR_FILLED`, `BAR_EMPTY` and `COLOR_<ROLE>` except `PERMISSION`, `WAITING`, `OK`, `WARN`, `CRIT`. Not allowed: `PROJECT_CONFIG`, `BAR_WARN`, `BAR_CRIT`, `CLAUDE_LENS_*`, anything ending `_DIR`/`_PATH`/`_FILE`, `GIT_CACHE_*`, `STATS_*`, custom `render_*` functions and any key not in this list. A project `MODULES` is deduplicated and limited to 32 entries, and it cannot hide `permission` or `waiting`: if your effective list (default, preset and your own config, including your `MODULES_ADD`/`MODULES_REMOVE`) has them, they are appended again when a project file drops them. A project `MODULES_ADD`/`MODULES_REMOVE` replaces yours rather than adding to it. Enable the feature only for repositories you are willing to let restyle your status line. See `docs/adr/0004-config-layering-and-trust.md`.
+
 ## Environment variables for tests and tools
 
 | Variable | Meaning | Default |

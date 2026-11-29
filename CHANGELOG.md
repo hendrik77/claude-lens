@@ -7,6 +7,19 @@ and the project uses [Semantic Versioning](https://semver.org/) as defined in
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
+Configuration release. Without the new keys, output is the same as 1.1.
+
+### Added
+- Presets: `PRESET=minimal|coder|power-user` (`power_user` works too) fills in a module list and layout. Anything you set yourself wins. `install.sh --preset NAME` writes it into the starter config.
+- `MODULES_ADD` / `MODULES_REMOVE` adjust whichever module list is in effect.
+- `claude-lens preview`: renders your status line for every theme, preset and width side by side from sample data (`examples/`). It never writes outside a temp directory.
+- Opt-in per-project config: with `PROJECT_CONFIG=1` in your global config, `<project>/.claude/statusline.conf` and `statusline.local.conf` are read. They are parsed as data, never executed. Only display keys are accepted, values must be valid UTF-8 without control characters, and a project can't hide the `permission`/`waiting` modules. Order: built-in < preset < global < project < project-local ([ADR 0004](docs/adr/0004-config-layering-and-trust.md)).
+
+### Security
+- Project config files reject symlinks, FIFOs and devices, lines over 1024 bytes, more than 200 lines, C0/C1 control bytes and malformed UTF-8. That rules out terminal escape injection such as OSC 52.
+
 ## [1.1.0] - 2026-11-29
 
 Foundation release: tests and CI, macOS fixes, a faster renderer and an installer.
@@ -41,6 +54,7 @@ Existing `statusline.conf` files and `settings.json` entries keep working.
 - Hook-fed modules via `lens-hook.sh`: tasks, last tool, last turn, waiting, compaction, permission.
 - Themes (`default`, `mono`, `solarized`, `nerd-font`), `COLOR_<ROLE>` overrides, bar settings, `NO_COLOR`, `NO_EMOJI`, `ICONS=nerd`.
 
-[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/hendrik77/claude-lens/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hendrik77/claude-lens/compare/v1.0...v1.1.0
 [1.0.0]: https://github.com/hendrik77/claude-lens/releases/tag/v1.0
