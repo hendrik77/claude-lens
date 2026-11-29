@@ -60,7 +60,7 @@ CONF_SCHEMA+=$'MODEL_COMPACT|enum:family_version,family,full,display_name|1\n'
 CONF_SCHEMA+=$'SESSION_NAME_MAX|int|1\n'
 CONF_SCHEMA+=$'CONTEXT_BAR_COMPACT|enum:percent,bar|1\n'
 CONF_SCHEMA+=$'TOKENS_COMPACT|enum:numbers,percent|1\n'
-CONF_SCHEMA+=$'RATE_LIMIT_WINDOW|enum:seven_day,five_hour|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_WINDOW|enum:seven_day,five_hour,both,max|1\n'
 CONF_SCHEMA+=$'LAST_TOOL_MAX|int|1\n'
 CONF_SCHEMA+=$'THEME|enum:default,mono,solarized,nerd-font|1\n'
 CONF_SCHEMA+=$'ICONS|enum:none,nerd|1\n'
@@ -69,6 +69,12 @@ CONF_SCHEMA+=$'BAR_FILLED|text|1\n'
 CONF_SCHEMA+=$'BAR_EMPTY|text|1\n'
 CONF_SCHEMA+=$'BAR_WARN|int|1\n'
 CONF_SCHEMA+=$'BAR_CRIT|int|1\n'
+CONF_SCHEMA+=$'COST_WARN|decimal|1\n'
+CONF_SCHEMA+=$'COST_CRIT|decimal|1\n'
+CONF_SCHEMA+=$'RATE_WARN|int|1\n'
+CONF_SCHEMA+=$'RATE_CRIT|int|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_RESET|bool|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_DECIMALS|int|1\n'
 CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
 CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
 CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
@@ -572,19 +578,60 @@ _mod_context_bar_compact() {
 }
 
 # ── cost ───────────────────────────────────────────────────────────────────
-# Uses pre-calculated .cost.total_cost_usd from Claude Code payload
-_mod_cost_full() {
+# Uses pre-calculated .cost.total_cost_usd from Claude Code payload. With
+# COST_WARN / COST_CRIT set (USD) the colour follows OK/WARN/CRIT, else COST.
+
+# _dec_x100 STR -> REPLY: a non-negative decimal ("1.5", ".5", "2") as an
+# integer holding value*100, rounded half up. Pure bash. Status 1 and an empty
+# REPLY for anything else (signs, exponents, commas, more than 12 integer digits).
+_RE_DEC='^([0-9]+\.?[0-9]*|\.[0-9]+)$'
+_dec_x100() {
+  local s=$1 ip fp=""
+  REPLY=""
+  [[ "$s" =~ $_RE_DEC ]] || return 1
+  ip=${s%%.*}
+  [[ "$s" == *.* ]] && fp=${s#*.}
+  [[ -z "$ip" ]] && ip=0
+  (( ${#ip} <= 12 )) || return 1
+  fp="${fp}000"
+  REPLY=$(( 10#$ip * 100 + 10#${fp:0:2} + (10#${fp:2:1} >= 5 ? 1 : 0) ))
+}
+
+# _level_role VALUE WARN CRIT -> REPLY OK|WARN|CRIT; an empty bound is unused.
+_level_role() {
+  REPLY=OK
+  if   [[ -n "$3" ]] && (( $1 >= $3 )); then REPLY=CRIT
+  elif [[ -n "$2" ]] && (( $1 >= $2 )); then REPLY=WARN
+  fi
+}
+
+# _usage_prep: validate the T7 settings once (_U_* hold the clean values).
+_USAGE_READY=0
+_usage_prep() {
+  (( _USAGE_READY )) && return 0
+  _USAGE_READY=1
+  _U_CW="" _U_CC=""
+  if _dec_x100 "$COST_WARN"; then _U_CW=$REPLY; fi
+  if _dec_x100 "$COST_CRIT"; then _U_CC=$REPLY; fi
+  _U_RW=$BAR_WARN _U_RC=$BAR_CRIT
+  [[ "$RATE_WARN" =~ $_RE_UINT18 ]] && _U_RW=$((10#$RATE_WARN))
+  [[ "$RATE_CRIT" =~ $_RE_UINT18 ]] && _U_RC=$((10#$RATE_CRIT))
+  case "$RATE_LIMIT_DECIMALS" in 0|1|2) _U_DEC=$RATE_LIMIT_DECIMALS ;; *) _U_DEC=2 ;; esac
+  case "$RATE_LIMIT_RESET" in 1|true|yes|on) _U_RESET=1 ;; *) _U_RESET=0 ;; esac
+}
+
+# _cost_part PREFIX -> REPLY: "<prefix>$1.68" painted; "" without a cost
+_cost_part() {
+  local role=COST
   REPLY=""
   [[ -z "$COST_X100" ]] && return 0
+  _usage_prep
+  if [[ -n "$_U_CW$_U_CC" ]]; then _level_role "$COST_X100" "$_U_CW" "$_U_CC"; role=$REPLY; fi
   _fmt_fixed "$COST_X100" 2
-  _paint COST "~\$${REPLY}"
+  _paint "$role" "${1}\$${REPLY}"
 }
-_mod_cost_compact() {
-  REPLY=""
-  [[ -z "$COST_X100" ]] && return 0
-  _fmt_fixed "$COST_X100" 2
-  _paint COST "\$${REPLY}"
-}
+_mod_cost_full()    { _cost_part "~"; }
+_mod_cost_compact() { _cost_part ""; }
 
 # ── session_id ─────────────────────────────────────────────────────────────
 _mod_session_id_full()    { REPLY=""; [[ -z "$SESSION" ]] && return 0; _paint SESSION_ID "#${SESSION:0:6}"; }
@@ -826,34 +873,118 @@ _mod_tasks_compact() {
 }
 
 # ── rate_limit ─────────────────────────────────────────────────────────────
-# _rate_pick -> _RATE_X100, _RATE_I, _RATE_LABEL for RATE_LIMIT_WINDOW
-_rate_pick() {
+# RATE_LIMIT_WINDOW: seven_day (default), five_hour, both (5h then week) or max
+# (whichever is higher). RATE_WARN/RATE_CRIT default to BAR_WARN/BAR_CRIT.
+# RATE_LIMIT_DECIMALS (0-2, default 2) and RATE_LIMIT_RESET=1 (countdown).
+
+# _rate_win 5h|7d -> _RATE_X100, _RATE_I, _RATE_RESET (empty if absent)
+_rate_win() {
+  if [[ "$1" == 5h ]]; then
+    _RATE_X100=$RATE_5H_X100; _RATE_I=$RATE_5H_I; _RATE_RESET=$RATE_5H_RESET
+  else
+    _RATE_X100=$RATE_7D_X100; _RATE_I=$RATE_7D_I; _RATE_RESET=$RATE_7D_RESET
+  fi
+}
+
+# _rate_windows -> _RW: the windows to show, in order ("5h", "7d", "5h 7d" or "")
+_rate_windows() {
+  local have5="" have7=""
+  _RW=""
+  [[ -n "$RATE_5H_X100" && -n "$RATE_5H_I" ]] && have5=1
+  [[ -n "$RATE_7D_X100" && -n "$RATE_7D_I" ]] && have7=1
   case "$RATE_LIMIT_WINDOW" in
-    five_hour) _RATE_X100=$RATE_5H_X100; _RATE_I=$RATE_5H_I; _RATE_LABEL=5h ;;
-    *)         _RATE_X100=$RATE_7D_X100; _RATE_I=$RATE_7D_I; _RATE_LABEL=week ;;
+    five_hour) [[ -n "$have5" ]] && _RW=5h ;;
+    both)      [[ -n "$have5" ]] && _RW=5h
+               [[ -n "$have7" ]] && _RW+="${_RW:+ }7d" ;;
+    max)
+      if   [[ -n "$have5" && -n "$have7" ]]; then
+        if (( RATE_5H_X100 > RATE_7D_X100 )); then _RW=5h; else _RW=7d; fi
+      elif [[ -n "$have5" ]]; then _RW=5h
+      elif [[ -n "$have7" ]]; then _RW=7d
+      fi ;;
+    *)         [[ -n "$have7" ]] && _RW=7d ;;
   esac
+  return 0
 }
-_rate_text() {   # -> REPLY "<bar> <pct>%" and _RATE_LEVEL
-  local pct=$_RATE_I fmt bar
-  _fmt_fixed "$_RATE_X100" 2; fmt=$REPLY
-  _bar_level "$pct"; _RATE_LEVEL=$REPLY
-  _bar_chars "$pct" 6; bar=$REPLY
-  REPLY="${bar} ${fmt}%"
-}
-_mod_rate_limit_full() {
+
+# _rate_reset -> REPLY: " ↻2h10m" when RATE_LIMIT_RESET=1 and _RATE_RESET lies
+# ahead of now; "" otherwise (past, unset or garbage: never a negative countdown).
+_rate_reset() {
   REPLY=""
-  _rate_pick
-  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
-  _rate_text
-  _paint "$_RATE_LEVEL" "${REPLY} ${_RATE_LABEL}"
+  (( _U_RESET )) || return 0
+  [[ "$_RATE_RESET" =~ $_RE_UINT18 && "$NOW" =~ $_RE_UINT ]] || return 0
+  (( _RATE_RESET > NOW )) || return 0
+  _fmt_dur $(( _RATE_RESET - NOW ))
+  REPLY=" ↻${REPLY}"
 }
-_mod_rate_limit_compact() {
+
+# _rate_part WINDOW MODE LABEL -> REPLY: one painted "<bar> <pct>% <label>"
+# (MODE full) or "<bar> <pct>%<label>" (compact), plus the countdown.
+_rate_part() {
+  local level bar fmt rst
+  _rate_win "$1"
+  _level_role "$_RATE_I" "$_U_RW" "$_U_RC"; level=$REPLY
+  _bar_chars "$_RATE_I" 6; bar=$REPLY
+  _fmt_fixed "$_RATE_X100" "$_U_DEC"; fmt=$REPLY
+  _rate_reset; rst=$REPLY
+  if [[ "$2" == full ]]; then _paint "$level" "${bar} ${fmt}% ${3}${rst}"
+  else                        _paint "$level" "${bar} ${fmt}%${3}${rst}"
+  fi
+}
+
+_rate_module() {   # MODE
+  local w out="" l5 l7
   REPLY=""
-  _rate_pick
-  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
-  _rate_text
-  _paint "$_RATE_LEVEL" "${REPLY}w"
+  _usage_prep
+  _rate_windows
+  [[ -z "$_RW" ]] && return 0
+  if [[ "$1" == full ]]; then l5=5h l7=week
+  else
+    l7=w l5=5h
+    [[ "$RATE_LIMIT_WINDOW" == five_hour ]] && l5=w   # v1.1 compact label
+  fi
+  for w in $_RW; do
+    if [[ "$w" == 5h ]]; then _rate_part 5h "$1" "$l5"; else _rate_part 7d "$1" "$l7"; fi
+    out+="${out:+ · }${REPLY}"
+  done
+  REPLY=$out
 }
+_mod_rate_limit_full()    { _rate_module full; }
+_mod_rate_limit_compact() { _rate_module compact; }
+
+# ── usage ──────────────────────────────────────────────────────────────────
+# Cost and both rate-limit windows in one module, each part painted by its own
+# level and hidden when absent (API-key users only get the cost).
+#   compact: $1.68 · 5h 32% · wk 51%         (whole percents)
+#   full:    ~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%
+# Full uses RATE_LIMIT_DECIMALS; RATE_LIMIT_WINDOW does not apply (both always
+# show). RATE_LIMIT_RESET=1 appends the countdown to each window.
+_usage_module() {   # MODE
+  local mode=$1 out="" w label level rst pct bar
+  REPLY=""
+  _usage_prep
+  if [[ "$mode" == full ]]; then _cost_part "~"; else _cost_part ""; fi
+  out=$REPLY
+  for w in 5h 7d; do
+    _rate_win "$w"
+    [[ -n "$_RATE_X100" && -n "$_RATE_I" ]] || continue
+    if [[ "$w" == 5h ]]; then label=5h; else label=wk; fi
+    _level_role "$_RATE_I" "$_U_RW" "$_U_RC"; level=$REPLY
+    _rate_reset; rst=$REPLY
+    if [[ "$mode" == full ]]; then
+      _bar_chars "$_RATE_I" 6; bar=$REPLY
+      _fmt_fixed "$_RATE_X100" "$_U_DEC"; pct=$REPLY
+      _paint "$level" "${label} ${bar} ${pct}%${rst}"
+    else
+      _fmt_fixed "$_RATE_X100" 0; pct=$REPLY
+      _paint "$level" "${label} ${pct}%${rst}"
+    fi
+    out+="${out:+ · }${REPLY}"
+  done
+  REPLY=$out
+}
+_mod_usage_full()    { _usage_module full; }
+_mod_usage_compact() { _usage_module compact; }
 
 # ── badges ─────────────────────────────────────────────────────────────────
 _mod_badges_full() {
@@ -993,6 +1124,8 @@ lens_read_payload() {
   @sh "RATE_5H_X100=\(x100(.rate_limits.five_hour.used_percentage))",
   @sh "RATE_7D_I=\(ir(.rate_limits.seven_day.used_percentage))",
   @sh "RATE_5H_I=\(ir(.rate_limits.five_hour.used_percentage))",
+  @sh "RATE_5H_RESET=\(iv(.rate_limits.five_hour.resets_at))",
+  @sh "RATE_7D_RESET=\(iv(.rate_limits.seven_day.resets_at))",
   # <<< lens:payload-fields
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
@@ -1043,6 +1176,7 @@ _preset_coder() {
 _preset_power_user() {
   _def MODULES "workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"
   _def SECOND_LINE_BREAK 7
+  _def RATE_LIMIT_DECIMALS 0
 }
 # PRESET names are case-sensitive; unknown or empty means no preset.
 lens_apply_preset() {
@@ -1070,6 +1204,8 @@ lens_apply_defaults() {
   _def CONTEXT_BAR_COMPACT percent
   _def TOKENS_COMPACT numbers
   _def RATE_LIMIT_WINDOW seven_day
+  _def RATE_LIMIT_DECIMALS 2
+  _def RATE_LIMIT_RESET 0
   _def LAST_TOOL_MAX 30
   _def THEME default
   _def BAR_WARN 50

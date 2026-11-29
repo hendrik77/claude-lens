@@ -28,6 +28,7 @@
 | `last_turn` | `turn 1m` / `last turn 4m ago` | `▶1m` / `4m ago` | hook: `UserPromptSubmit`, `Stop` | ✓ hook |
 | `tasks` | `3 tasks` | `3` | hook: `TodoWrite` | ✓ hook |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
+| `usage` | `~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%` | `$1.68 · 5h 32% · wk 51%` | `.cost.*`, `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
 
@@ -84,7 +85,7 @@ preset wins over the built-in defaults. A `COLOR_<ROLE>` you declare (even as
 |---|---|
 | `minimal` | `MODULES="workspace model context_bar"` |
 | `coder` | `MODULES="workspace git model context_bar cost lines last_tool"`, `TOKENS_COMPACT=percent` |
-| `power-user` | `MODULES="workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"`, `SECOND_LINE_BREAK=7` |
+| `power-user` | `MODULES="workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"`, `SECOND_LINE_BREAK=7`, `RATE_LIMIT_DECIMALS=0` |
 
 Preset contents may change in minor releases; pin `MODULES` if you need a fixed list.
 
@@ -112,7 +113,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar`, `rate_limit`, `usage` and `cost` with thresholds; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
@@ -204,13 +205,36 @@ Both show context usage. Use one or both:
 
 To use both, include both in MODULES: `MODULES="user_host cwd tokens context_bar ..."`
 
+## cost, rate_limit and usage
+
+| Key | Default | Meaning |
+|---|---|---|
+| `COST_WARN`, `COST_CRIT` | unset | USD, e.g. `1.50`. Set either and `cost` (and the cost part of `usage`) is painted `OK`/`WARN`/`CRIT` instead of `COST`. A cost at or above the value counts (compared in cents). Invalid values (`abc`, `1e3`, `1,5`, negative) are ignored. |
+| `RATE_WARN`, `RATE_CRIT` | `BAR_WARN`, `BAR_CRIT` | Whole percents; at or above the value counts. Invalid values fall back to the bar thresholds. |
+| `RATE_LIMIT_WINDOW` | `seven_day` | `seven_day`, `five_hour`, `both` (5h first, then week, joined by ` · `) or `max` (the higher window; a tie shows the week). Applies to `rate_limit` only. |
+| `RATE_LIMIT_RESET` | `0` | `1` adds a countdown such as `↻2h10m` (`↻3d` from one day up). Hidden when `resets_at` is missing, invalid or not in the future. |
+| `RATE_LIMIT_DECIMALS` | `2` | `0`, `1` or `2` decimals (`51%`, `51.0%`, `51.00%`). Other values mean `2`. The `power-user` preset sets `0`. |
+
+Defaults render exactly as v1.1. With `RATE_LIMIT_WINDOW=five_hour` the compact label stays `w` as before; `both` and `max` use `5h` and `w`.
+
+### usage module
+
+One module for cost and quota, each part painted by its own level and hidden when its data is absent, so API-key users (no `rate_limits`) see only the cost:
+
+- compact: `$1.68 · 5h 32% · wk 51%` (whole percents)
+- full: `~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%` (bars, `RATE_LIMIT_DECIMALS` decimals)
+
+`usage` always shows both windows and ignores `RATE_LIMIT_WINDOW`. `RATE_LIMIT_RESET=1` appends the countdown to each window. Use `usage` instead of `cost rate_limit`, not next to them.
+
 ## RATE_LIMIT_WINDOW
 
 Controls which rate limit window the `rate_limit` module displays:
 - `seven_day` (default) — weekly quota usage; resets weekly
 - `five_hour` — 5-hour rolling window; useful when you're actively burning quota
+- `both` — both windows
+- `max` — whichever is higher
 
-Color follows the same `OK`/`WARN`/`CRIT` thresholds as `context_bar` (`BAR_WARN`, `BAR_CRIT`; default < 50% / 50–80% / ≥ 80%).
+Color follows `RATE_WARN`/`RATE_CRIT` (default `BAR_WARN`/`BAR_CRIT`; < 50% / 50–80% / ≥ 80%).
 
 ## badges module
 
