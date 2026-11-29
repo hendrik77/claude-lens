@@ -190,19 +190,25 @@ read_version() {
 # ── settings: validate and merge ───────────────────────────────────────────
 check_settings() {
   if [ -e "$SETTINGS" ]; then
+    [ -s "$SETTINGS" ] || die "$SETTINGS is empty. Nothing was changed. Put {} in it or remove the file, then run again."
     jq -e 'type == "object"' "$SETTINGS" >/dev/null 2>&1 ||
       die "$SETTINGS is not valid JSON (or not a JSON object). Nothing was changed. Fix or remove it and run again."
-    CUR=$SETTINGS
+    jq -e '(.hooks // {}) | type == "object"' "$SETTINGS" >/dev/null 2>&1 ||
+      die "\"hooks\" in $SETTINGS is not a JSON object. Nothing was changed. Fix it and run again."
+    cp "$SETTINGS" "$TMP/snapshot.json" || die "cannot read $SETTINGS"
+    CUR="$TMP/snapshot.json"
   else
     printf '{}\n' >"$TMP/empty.json"
     CUR="$TMP/empty.json"
+    rm -f "$TMP/snapshot.json"
   fi
 }
 
 write_jq_filters() {
   cat >"$TMP/common.jq" <<'JQ'
-def is_ours: type == "object" and ((try .command catch null) // "" | tostring | contains("lens-hook.sh"));
-def is_our_statusline: ((try .command catch null) // "" | tostring | contains("statusline-command.sh"));
+def cmd_in($list): ((try .command catch null) // "") as $c | ($c | type) == "string" and any($list[]; . == $c);
+def is_ours: type == "object" and cmd_in($hook_cmds);
+def is_our_statusline: type == "object" and cmd_in($sl_cmds);
 # remove our entries from every group of one event; drop groups that become empty
 def strip_groups:
   map(
@@ -241,7 +247,7 @@ def new_hooks:
 | if $sl_mode == "set" then
     (.statusLine) as $cur
     | .statusLine = (
-        (if ($cur | type) == "object" and ($cur | is_our_statusline) then $cur else {} end)
+        (if $cur | is_our_statusline then $cur else {} end)
         | .type = "command"
         | .command = $cmd
         | if $refresh_set then (if $refresh == null then del(.refreshInterval) else .refreshInterval = $refresh end)
@@ -256,31 +262,48 @@ JQ
    | .hooks = ($orig | strip_all)
    | if (.hooks == {}) and (($orig | length) > 0) then del(.hooks) else . end
  else . end)
-| if (.statusLine != null) and ((.statusLine | type) == "object") and (.statusLine | is_our_statusline) then
+| if (.statusLine != null) and (.statusLine | is_our_statusline) then
     (if $prev != null then .statusLine = $prev else del(.statusLine) end)
   else . end
 JQ
-  cat >"$TMP/classify.jq" <<'JQ'
+  {
+    cat "$TMP/common.jq"
+    cat <<'JQ'
 if .statusLine == null then "none"
-elif (.statusLine | type) == "object" and ((.statusLine | try .command catch null) // "" | tostring | contains("statusline-command.sh")) then "ours"
+elif (.statusLine | cmd_in($sl_cmds)) then "ours"
 else "other" end
 JQ
+  } >"$TMP/classify.jq"
+}
+
+# own_cmds NAME: JSON array of the command spellings we write for script NAME
+own_cmds() {
+  jq -cn --arg n "$1" --arg d "$CLAUDE_DIR" --arg h "${HOME:-}" \
+    '["bash ~/.claude/\($n)", "bash \"\($d)/\($n)\"", "bash \($d)/\($n)",
+      "bash \"\($h)/.claude/\($n)\"", "bash \($h)/.claude/\($n)"]'
 }
 
 # compute_settings: sets CHANGED (0/1) and writes $TMP/new.json
 compute_settings() {
   write_jq_filters
+  HOOK_CMDS=$(own_cmds lens-hook.sh)
+  SL_CMDS=$(own_cmds statusline-command.sh)
   if [ "$UNINSTALL" -eq 1 ]; then
     local prev=null
     if [ -f "$LENS_HOME/previous-statusline.json" ] &&
        jq -e 'type == "object"' "$LENS_HOME/previous-statusline.json" >/dev/null 2>&1; then
       prev=$(jq -c . "$LENS_HOME/previous-statusline.json")
     fi
-    jq --argjson prev "$prev" -f "$TMP/uninstall.jq" "$CUR" >"$TMP/new.json" ||
+    SL_CLASS=$(jq -r --argjson hook_cmds "$HOOK_CMDS" --argjson sl_cmds "$SL_CMDS" -f "$TMP/classify.jq" "$CUR") ||
+      die "could not read the settings. Nothing was changed."
+    PREV_RESTORED=0
+    [ "$SL_CLASS" = "ours" ] && [ "$prev" != null ] && PREV_RESTORED=1
+    jq --argjson prev "$prev" --argjson hook_cmds "$HOOK_CMDS" --argjson sl_cmds "$SL_CMDS" \
+       -f "$TMP/uninstall.jq" "$CUR" >"$TMP/new.json" ||
       die "could not compute the new settings. Nothing was changed."
   else
     local cls with_hooks=true refresh=null refresh_set=false
-    cls=$(jq -r -f "$TMP/classify.jq" "$CUR") || die "could not read the settings. Nothing was changed."
+    cls=$(jq -r --argjson hook_cmds "$HOOK_CMDS" --argjson sl_cmds "$SL_CMDS" -f "$TMP/classify.jq" "$CUR") || die "could not read the settings. Nothing was changed."
     SL_MODE="set"
     SL_CLASS=$cls
     if [ "$cls" = "other" ] && [ "$FORCE" -eq 0 ]; then
@@ -290,7 +313,7 @@ compute_settings() {
     [ "$NO_HOOKS" -eq 1 ] && with_hooks=false
     [ "$REFRESH" -gt 0 ] && refresh=$REFRESH
     [ "$REFRESH_SET" -eq 1 ] && refresh_set=true
-    jq --arg dir "$DIR_ARG" --arg cmd "$SL_COMMAND" --arg sl_mode "$SL_MODE" \
+    jq --argjson hook_cmds "$HOOK_CMDS" --argjson sl_cmds "$SL_CMDS" --arg dir "$DIR_ARG" --arg cmd "$SL_COMMAND" --arg sl_mode "$SL_MODE" \
        --argjson with_hooks "$with_hooks" --argjson refresh "$refresh" \
        --argjson refresh_set "$refresh_set" --slurpfile h "$SRC_DIR/hooks.json" \
        -f "$TMP/install.jq" "$CUR" >"$TMP/new.json" ||
@@ -298,7 +321,7 @@ compute_settings() {
   fi
   jq -S . "$CUR" >"$TMP/before.sorted" || die "could not read the settings"
   jq -S . "$TMP/new.json" >"$TMP/after.sorted" || die "merge produced invalid JSON. Nothing was changed."
-  if [ ! -e "$SETTINGS" ] || ! cmp -s "$TMP/before.sorted" "$TMP/after.sorted"; then
+  if { [ ! -e "$SETTINGS" ] && [ "$UNINSTALL" -eq 0 ]; } || ! cmp -s "$TMP/before.sorted" "$TMP/after.sorted"; then
     CHANGED=1
   else
     CHANGED=0
@@ -323,6 +346,13 @@ show_settings_plan() {
 write_settings() {
   [ "$CHANGED" -eq 1 ] || return 0
   local target dir tmp bak
+  # test hook: a script that may modify settings.json between plan and write
+  [ -n "${CLAUDE_LENS_INSTALL_PRE_WRITE:-}" ] && "$CLAUDE_LENS_INSTALL_PRE_WRITE"
+  if [ -f "$TMP/snapshot.json" ]; then
+    cmp -s "$TMP/snapshot.json" "$SETTINGS" || die "$SETTINGS changed while the installer was running. Nothing was written; run again."
+  elif [ -e "$SETTINGS" ]; then
+    die "$SETTINGS appeared while the installer was running. Nothing was written; run again."
+  fi
   target=$(resolve_link "$SETTINGS")
   dir=$(dirname "$target")
   mkdir -p "$dir" || die "cannot create $dir"
@@ -333,7 +363,7 @@ write_settings() {
   fi
   tmp=$(mktemp "$dir/.settings.json.XXXXXX") || die "cannot create a temp file in $dir"
   if [ -e "$target" ]; then
-    cp -p "$target" "$tmp" 2>/dev/null
+    cp -p "$target" "$tmp" || { rm -f "$tmp"; die "cannot preserve the mode of $SETTINGS"; }
   else
     chmod 644 "$tmp"
   fi
@@ -356,7 +386,7 @@ install_script() {
   if [ -e "$dest" ]; then
     bak=$(unused_path "$dest.bak-$TS")
     say "${WOULD}back up $dest to $bak"
-    warn "$name differs from this version and will be overwritten. Move local edits into render_* functions in statusline.conf; the backup keeps your copy."
+    warn "replacing installed $name; backup saved at $bak (if you edited it, move those edits into render_* functions in statusline.conf)"
     [ "$DRY" -eq 1 ] || cp -p "$dest" "$bak" || die "cannot back up $dest"
   fi
   say "${WOULD}install $dest"
@@ -394,8 +424,8 @@ save_previous_statusline() {
 install_bin_link() {
   [ -n "$BIN_DIR" ] || return 0
   local link="$BIN_DIR/claude-lens" target="$LENS_HOME/claude-lens"
-  if [ -e "$link" ] && [ ! -L "$link" ]; then
-    warn "$link exists and is not a symlink; not touching it"
+  if { [ -e "$link" ] || [ -L "$link" ]; } && { [ ! -L "$link" ] || [ "$(readlink "$link")" != "$target" ]; }; then
+    warn "$link exists and is not our symlink; not touching it"
     return 0
   fi
   say "${WOULD}link $link -> $target"
@@ -432,6 +462,10 @@ do_install() {
 
 # ── uninstall ──────────────────────────────────────────────────────────────
 do_uninstall() {
+  if [ ! -d "$CLAUDE_DIR" ]; then
+    say "nothing to uninstall: $CLAUDE_DIR does not exist"
+    return 0
+  fi
   check_settings
   compute_settings
   if [ "$PURGE" -eq 1 ]; then
@@ -440,12 +474,23 @@ do_uninstall() {
   show_settings_plan
   [ "$DRY" -eq 1 ] || write_settings
   local f
+  local bak
   for f in statusline-command.sh lens-hook.sh; do
     if [ -e "$CLAUDE_DIR/$f" ] || [ -L "$CLAUDE_DIR/$f" ]; then
+      if [ -f "$SRC_DIR/$f" ] && ! cmp -s "$SRC_DIR/$f" "$CLAUDE_DIR/$f"; then
+        bak=$(unused_path "$CLAUDE_DIR/$f.bak-$TS")
+        say "${WOULD}back up modified $CLAUDE_DIR/$f to $bak"
+        [ "$DRY" -eq 1 ] || cp -p "$CLAUDE_DIR/$f" "$bak" || die "cannot back up $CLAUDE_DIR/$f"
+      fi
       say "${WOULD}remove $CLAUDE_DIR/$f"
       [ "$DRY" -eq 1 ] || rm -f "$CLAUDE_DIR/$f"
     fi
   done
+  if [ -f "$LENS_HOME/previous-statusline.json" ] && [ "$PREV_RESTORED" -eq 0 ]; then
+    bak=$(unused_path "$CLAUDE_DIR/previous-statusline.json.bak-$TS")
+    say "${WOULD}keep the saved previous statusLine as $bak"
+    [ "$DRY" -eq 1 ] || cp -p "$LENS_HOME/previous-statusline.json" "$bak" || die "cannot save previous-statusline.json"
+  fi
   if [ -d "$LENS_HOME" ]; then
     say "${WOULD}remove $LENS_HOME"
     [ "$DRY" -eq 1 ] || rm -rf "$LENS_HOME"
@@ -469,7 +514,7 @@ do_uninstall() {
   [ "$DRY" -eq 1 ] || say "done."
 }
 
-SL_MODE="set" SL_CLASS="none" CHANGED=0 CUR=""
+SL_MODE="set" SL_CLASS="none" CHANGED=0 CUR="" PREV_RESTORED=0 HOOK_CMDS="" SL_CMDS=""
 if [ "$UNINSTALL" -eq 1 ]; then
   do_uninstall
 else

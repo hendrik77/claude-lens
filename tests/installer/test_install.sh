@@ -390,3 +390,127 @@ test_already_installed_manually_is_not_rewritten() {
   cmp -s "$T/compact.json" "$D/settings.json" || fail "semantically equal settings were rewritten"
   assert_eq "0" "$(count_backups)"
 }
+
+test_foreign_lookalike_hook_is_not_ours() {
+  setup
+  mkdir -p "$D"
+  cat > "$D/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash /x/my-lens-hook.sh"}]}]}}
+JSON
+  run_install --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  assert_eq "bash /x/my-lens-hook.sh" "$(jq -r '.hooks.Stop[0].hooks[0].command' "$D/settings.json")"
+  run_install --uninstall --claude-dir "$D"
+  assert_eq "bash /x/my-lens-hook.sh" "$(jq -r '.hooks.Stop[0].hooks[0].command' "$D/settings.json")"
+}
+
+test_foreign_statusline_with_same_filename_is_foreign() {
+  setup
+  mkdir -p "$D"
+  echo '{"statusLine":{"type":"command","command":"bash ~/mine/statusline-command.sh"}}' > "$D/settings.json"
+  run_install --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  assert_contains "$OUT" "warning"
+  assert_eq "bash ~/mine/statusline-command.sh" "$(jq -r .statusLine.command "$D/settings.json")"
+  run_install --force -y --claude-dir "$D"
+  assert_eq "bash ~/mine/statusline-command.sh" "$(jq -r .command "$D/claude-lens/previous-statusline.json")"
+  run_install --uninstall --claude-dir "$D"
+  assert_eq "bash ~/mine/statusline-command.sh" "$(jq -r .statusLine.command "$D/settings.json")"
+}
+
+test_absolute_home_spelling_is_ours() {
+  setup
+  mkdir -p "$D"
+  cat > "$D/settings.json" <<JSON
+{"statusLine":{"type":"command","command":"bash $T/home/.claude/statusline-command.sh"}}
+JSON
+  run_install --claude-dir "$D"
+  assert_eq "bash ~/.claude/statusline-command.sh" "$(jq -r .statusLine.command "$D/settings.json")"
+  [ ! -e "$D/claude-lens/previous-statusline.json" ] || fail "own statusLine saved as previous"
+}
+
+test_uninstall_missing_dir_is_noop() {
+  setup
+  run_install --uninstall --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  [ ! -e "$D" ] || fail "uninstall created the dir"
+  mkdir -p "$D"
+  run_install --uninstall --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  [ ! -e "$D/settings.json" ] || fail "uninstall created settings.json"
+}
+
+test_concurrent_edit_aborts_write() {
+  setup
+  put_settings plain.json
+  printf '#!/bin/sh\necho "{\\"edited\\":true}" > "%s/settings.json"\n' "$D" > "$T/hook.sh"
+  chmod +x "$T/hook.sh"
+  CLAUDE_LENS_INSTALL_PRE_WRITE="$T/hook.sh" run_install --claude-dir "$D"
+  assert_status 1 "$RC" "$OUT"
+  assert_contains "$OUT" "changed while"
+  assert_eq '{"edited":true}' "$(cat "$D/settings.json")"
+}
+
+test_bin_dir_foreign_symlink_not_replaced() {
+  setup
+  mkdir -p "$T/bin"
+  ln -s /somewhere/else "$T/bin/claude-lens"
+  run_install --claude-dir "$D" --bin-dir "$T/bin"
+  assert_status 0 "$RC" "$OUT"
+  assert_contains "$OUT" "warning"
+  assert_eq "/somewhere/else" "$(readlink "$T/bin/claude-lens")"
+  run_install --uninstall --claude-dir "$D" --bin-dir "$T/bin"
+  assert_eq "/somewhere/else" "$(readlink "$T/bin/claude-lens")"
+}
+
+test_uninstall_backs_up_edited_scripts() {
+  setup
+  run_install --claude-dir "$D"
+  echo "# mine" >> "$D/statusline-command.sh"
+  run_install --uninstall --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  local n=0 f
+  for f in "$D"/statusline-command.sh.bak-*; do
+    [ -e "$f" ] && n=$((n + 1)) && assert_contains "$(cat "$f")" "# mine"
+  done
+  assert_eq "1" "$n"
+  n=0
+  for f in "$D"/lens-hook.sh.bak-*; do [ -e "$f" ] && n=$((n + 1)); done
+  assert_eq "0" "$n" "unmodified script must not be backed up"
+}
+
+test_uninstall_keeps_unrestored_previous_statusline() {
+  setup
+  put_settings other-statusline.json
+  run_install --force -y --claude-dir "$D"
+  # user switches to yet another status line afterwards
+  jq '.statusLine.command = "bash ~/third.sh"' "$D/settings.json" > "$T/s.json" && cp "$T/s.json" "$D/settings.json"
+  run_install --uninstall --claude-dir "$D"
+  assert_status 0 "$RC" "$OUT"
+  assert_eq "bash ~/third.sh" "$(jq -r .statusLine.command "$D/settings.json")"
+  local n=0 f
+  for f in "$D"/previous-statusline.json.bak-*; do
+    [ -e "$f" ] && n=$((n + 1)) && assert_contains "$(cat "$f")" "my-status.sh"
+  done
+  assert_eq "1" "$n"
+}
+
+test_empty_settings_and_bad_hooks_messages() {
+  setup
+  mkdir -p "$D"
+  : > "$D/settings.json"
+  run_install --claude-dir "$D"
+  assert_status 1 "$RC" "$OUT"
+  assert_contains "$OUT" "empty"
+  echo '{"hooks":[]}' > "$D/settings.json"
+  run_install --claude-dir "$D"
+  assert_status 1 "$RC" "$OUT"
+  assert_contains "$OUT" "\"hooks\""
+  assert_eq '{"hooks":[]}' "$(cat "$D/settings.json")"
+}
+
+test_hooks_json_commands_use_rewritable_form() {
+  local bad
+  bad=$(jq -r '[.hooks[][].hooks[].command | select(startswith("bash ~/.claude/") | not)] | length' "$ROOT/hooks.json")
+  assert_eq "0" "$bad" "hooks.json command not in the 'bash ~/.claude/' form"
+}

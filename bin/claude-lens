@@ -35,6 +35,9 @@ cmd_version() {
   local v
   v=$(read_version "$DIR/../statusline-command.sh")
   [ -n "$v" ] || v=$(read_version "$DIR/statusline-command.sh")
+  if [ -z "$v" ] && [ -f "$DIR/VERSION" ]; then
+    read -r v <"$DIR/VERSION"
+  fi
   [ -n "$v" ] || v=unknown
   printf '%s\n' "$v"
 }

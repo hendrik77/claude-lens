@@ -97,3 +97,13 @@ test_help_lists_subcommands() {
   assert_status 0 "$RC"
   assert_contains "$OUT" "usage:"
 }
+
+test_version_falls_back_to_version_file() {
+  setup
+  echo "2.0.1" > "$T/inst/claude-lens/VERSION"
+  run_cl version
+  assert_eq "2.0.1" "$OUT"
+  printf 'CLAUDE_LENS_VERSION="1.2.3"\n' > "$T/inst/statusline-command.sh"
+  run_cl version
+  assert_eq "1.2.3" "$OUT"
+}
