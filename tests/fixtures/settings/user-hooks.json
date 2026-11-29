@@ -1,0 +1,26 @@
+{
+  "model": "opus",
+  "env": { "FOO": "bar" },
+  "permissions": { "allow": ["Bash(ls:*)"] },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "bash ~/bin/my-audit.sh" },
+          { "type": "command", "command": "bash ~/.claude/lens-hook.sh" }
+        ]
+      },
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "echo bash-tool" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }
+    ],
+    "Notification": [
+      { "matcher": "idle_prompt", "hooks": [{ "type": "command", "command": "notify-send idle" }] }
+    ]
+  }
+}
