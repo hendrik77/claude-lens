@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # test code is passed to child shells in single quotes
 # Core of statusline-command.sh (T1): library guard, number formatting, _def,
 # pipeline, layout, test hooks, config overrides, locale safety.
 
@@ -171,6 +172,16 @@ test_truncation_never_splits_a_utf8_character() {
   assert_eq 'abc' "$out"
   out=$(_lib 'x="abc日本"; _trunc "$x" 6; printf "%s" "$REPLY"')
   assert_eq 'abc日' "$out"
+}
+
+test_strip_ansi_removes_only_sgr_sequences() {
+  _core_setup
+  out=$(_lib '
+    e=$(printf "\033")
+    _strip_ansi "${e}[01;32mgreen${e}[00m and ${e}[1mbold${e}[0m"; printf "[%s]" "$REPLY"
+    _strip_ansi "plain"; printf "[%s]" "$REPLY"
+    x="${e}[2Kkeep ${e}[31"; _strip_ansi "$x"; [[ "$REPLY" == "$x" ]] && printf "[unchanged]"')
+  assert_eq '[green and bold][plain][unchanged]' "$out"
 }
 
 # ── NO_COLOR / colour ──────────────────────────────────────────────────────

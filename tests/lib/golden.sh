@@ -20,7 +20,11 @@
 #               the locale is not installed
 #   GIT_FIXTURE clean | dirty | untracked | detached | branch; builds a repo
 #               at @REPO@ before the run
-#   FAKE_NOW    epoch returned by the date stub (default 1700000000)
+#   FAKE_NOW    epoch returned by the date stub and passed as CLAUDE_LENS_NOW
+#               (default 1700000000)
+#
+# The script reads $USER and $HOSTNAME instead of forking whoami/hostname, so
+# the runner sets them to the values the whoami/hostname stubs print.
 
 GOLDEN_ESC=$(printf '\033')
 GOLDEN_LOCALES=""
@@ -144,6 +148,9 @@ golden_exec() {
     "TZ=UTC"
     "LC_ALL=$loc"
     "FAKE_NOW=$now"
+    "CLAUDE_LENS_NOW=$now"
+    "USER=user"
+    "HOSTNAME=host.example"
     "GIT_CONFIG_NOSYSTEM=1"
   )
   [ -n "$cols" ] && envargs+=("STUB_COLS=$cols")
