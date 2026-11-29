@@ -138,7 +138,7 @@ test_one_status_call_uses_safe_flags() {
   _g_setup; _g_repo clean; _g_wrap
   _g_run >/dev/null
   assert_contains "$(cat "$H/git.log")" "status --porcelain=v2 --branch"
-  assert_contains "$(cat "$H/git.log")" "core.fsmonitor=false"
+  assert_contains "$(cat "$H/git.log")" "core.fsmonitor="
   assert_eq 2 "$(_g_calls)" "status + rev-parse --git-dir"
 }
 
@@ -242,4 +242,82 @@ test_empty_color_git_dirty_means_no_colour_for_marker() {
   _g_setup; _g_repo dirty
   printf 'COLOR_GIT="blue"\nCOLOR_GIT_DIRTY=""\n' >"$H/home/.claude/statusline.conf"
   assert_eq $'\033[34mmain\033[00m*' "$(_g_run NO_COLOR=)"
+}
+
+test_boolean_spellings() {
+  _g_setup; _g_repo ahead-behind
+  : >"$H/repo/b.txt"
+  for v in 0 false no off; do
+    assert_eq "main" "$(_g_run GIT_AHEAD_BEHIND=$v GIT_UNTRACKED=$v GIT_CACHE_TTL=0)" "off spelling $v"
+  done
+  for v in 1 true yes on bogus; do
+    assert_eq "main* ↑2↓1" "$(_g_run GIT_AHEAD_BEHIND=$v GIT_UNTRACKED=$v GIT_CACHE_TTL=0)" "on spelling $v"
+  done
+}
+
+test_checkout_other_branch_invalidates() {
+  _g_setup; _g_repo clean
+  assert_eq "main" "$(_g_run)"
+  git -C "$H/repo" checkout -q -b other
+  touch -t 200001010000 "$(_g_cachefile)"
+  assert_eq "other" "$(_g_run)"
+}
+
+test_staging_and_unstaging_invalidate() {
+  _g_setup; _g_repo clean
+  printf 'z\n' >>"$H/repo/a.txt"
+  assert_eq "main*" "$(_g_run)"
+  git -C "$H/repo" add a.txt
+  touch -t 200001010000 "$(_g_cachefile)"
+  assert_eq "main*" "$(_g_run)"
+  git -C "$H/repo" restore --staged a.txt 2>/dev/null || git -C "$H/repo" reset -q a.txt
+  git -C "$H/repo" checkout -q -- a.txt
+  touch -t 200001010000 "$(_g_cachefile)"
+  assert_eq "main" "$(_g_run)"
+}
+
+test_subdirectory_cwd() {
+  _g_setup; _g_repo dirty
+  mkdir "$H/repo/sub"
+  G_CWD=$H/repo/sub
+  assert_eq "main*" "$(_g_run)"
+  assert_eq "main*" "$(_g_run)"
+  git -C "$H/repo" -c user.name=T -c user.email=t@e.x -c commit.gpgsign=false commit -qam c
+  touch -t 200001010000 "$(_g_cachefile)"
+  assert_eq "main" "$(_g_run)" "gitdir from a subdirectory must be absolute and watched"
+}
+
+test_truncated_cache_is_ignored() {
+  _g_setup; _g_repo dirty
+  _g_run >/dev/null
+  f=$(_g_cachefile)
+  head -n 1 "$f" >"$f.t" && mv "$f.t" "$f"
+  assert_eq "main*" "$(_g_run)"
+  printf 'v1 1700000000 /x\n1\trepo\tmain\t0' >"$f"
+  assert_eq "main*" "$(_g_run)"
+}
+
+test_control_chars_in_cached_head_are_stripped() {
+  _g_setup; _g_repo clean
+  _g_run >/dev/null
+  f=$(_g_cachefile)
+  { head -n 1 "$f"; printf '1\trepo\tma\033[31min\t0\t0\t0\t%s\n' "$H/repo"; } >"$f.t"
+  mv "$f.t" "$f"
+  assert_eq "ma[31min" "$(_g_run)"
+}
+
+test_fetch_head_invalidates() {
+  _g_setup; _g_repo clean
+  assert_eq "main" "$(_g_run)"
+  : >"$H/repo/.git/FETCH_HEAD"
+  touch -t 200001010000 "$(_g_cachefile)"
+  _g_wrap
+  _g_run >/dev/null
+  assert_ne 0 "$(_g_calls)" "FETCH_HEAD newer than cache must force a refresh"
+}
+
+test_no_temp_files_left_behind() {
+  _g_setup; _g_repo clean
+  _g_run >/dev/null
+  assert_eq 1 "$(find "$H/cache" -type f | wc -l | tr -d ' ')"
 }

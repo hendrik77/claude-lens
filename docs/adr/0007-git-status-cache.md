@@ -13,11 +13,19 @@ program would have run on every refresh.
 
 ## Decision
 
-- One call: `GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -C "$CWD" status
+- One call: `GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor= -C "$CWD" status
   --porcelain=v2 --branch [-uno]`. It yields the branch (`branch.head`), the
   commit (`branch.oid`, shortened to 7 characters for a detached HEAD),
   `branch.ab` and, by the presence of any entry line, dirty. Needs git 2.11;
   the lock variable needs 2.15 and is ignored by older versions.
+- `core.fsmonitor=` (empty) switches the hook off on every git version. In
+  git 2.16 to 2.35 the key is a hook path and an empty path is normalised to
+  "unset"; from 2.36 it is a boolean and the empty string parses as false.
+  `core.fsmonitor=false` would run a program named `false` on the old versions.
+  Verified on git 2.43 with a canary hook; the old-version behaviour follows
+  git's config code and is not tested here.
+- `GIT_UNTRACKED` and `GIT_AHEAD_BEHIND` accept `0|false|no|off` as off and
+  anything else as on.
 - The result is cached in `$CLAUDE_LENS_CACHE/git-<key>` (default
   `~/.claude/lens/cache`). Line 1: `v1 <epoch> <gitdir>`. Line 2, tab separated:
   `GIT_UNTRACKED`, `repo|norepo`, head, ahead, behind, dirty, cwd.
@@ -42,11 +50,17 @@ program would have run on every refresh.
 
 ## Consequences
 
+Changes that only the TTL catches (none of index, HEAD, logs/HEAD,
+FETCH_HEAD moves): edits to tracked files that are not staged, new untracked
+files, `git push` (ahead count), `git branch -u` / upstream changes, changes to
+the remote-tracking refs made without a fetch,.
+Everything that rewrites the index, moves HEAD or the branch ref (commit,
+checkout, add, reset, rebase, merge) or fetches invalidates at once.
+
 - Cache hit: no git or other forks. Measured with `GIT_CACHE_TTL=5`, a one-module
   render takes about 10 ms against 14 ms uncached on a tiny repo; the gap grows
   with repository size.
-- Edits to tracked files that do not touch the index appear after at most
-  `GIT_CACHE_TTL` seconds. Where the file system's mtime has one-second
+- Where the file system's mtime has one-second
   resolution (bash 3.2 `-nt`), a change in the same second as the cache write
   is also seen only after the TTL.
 - In a linked worktree `FETCH_HEAD` belongs to the main repository and is not

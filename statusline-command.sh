@@ -472,7 +472,7 @@ _mod_cwd_compact() {
 # seconds in $LENS_CACHE/git-<hash of CWD> (ADR-0007). A cache hit forks nothing.
 # GIT_OPTIONAL_LOCKS=0 is `git --no-optional-locks` (git 2.15+; older git
 # ignores the variable): a status line must not take the index lock.
-# `-c core.fsmonitor=false`: a repo's fsmonitor hook must not run from here.
+# `-c core.fsmonitor=`: a repo's fsmonitor hook must not run from here.
 
 # _git_key STRING -> REPLY: 16 hex digits, two 32-bit rolling hashes in pure
 # bash (no cksum fork). Collisions are caught by the cwd stored in the entry.
@@ -492,7 +492,7 @@ _git_refresh() {
   local out line oid="" head="" no_untracked="" gd
   G_STATE=norepo G_HEAD="" G_AHEAD=0 G_BEHIND=0 G_DIRTY=0 G_GITDIR="-"
   [[ "$GIT_UNTRACKED" == 0 ]] && no_untracked=1
-  out=$(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -C "$CWD" \
+  out=$(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor= -C "$CWD" \
           status --porcelain=v2 --branch ${no_untracked:+-uno} 2>/dev/null) || return 0
   G_STATE=repo
   while IFS= read -r line; do
@@ -536,6 +536,8 @@ _git_load() {
        (( NOW >= ep && NOW - ep < GIT_CACHE_TTL )); then
       if [[ "$gd" == "-" ]] || ! [[ "$gd/index" -nt "$file" || "$gd/HEAD" -nt "$file" ||
             "$gd/logs/HEAD" -nt "$file" || "$gd/FETCH_HEAD" -nt "$file" ]]; then
+        hd=${hd//[[:cntrl:]]/}   # the cache is untrusted input
+        [[ -n "$hd" ]] || hd=HEAD
         G_STATE=$st G_HEAD=$hd G_AHEAD=$a G_BEHIND=$b G_DIRTY=$d
         return 0
       fi
@@ -545,7 +547,9 @@ _git_load() {
   [[ -n "$file" ]] || return 0
   # best effort, atomic: an unwritable cache directory just means no cache
   [[ -d "$LENS_CACHE" ]] || mkdir -p "$LENS_CACHE" 2>/dev/null || return 0
-  tmp="$file.$$"
+  # (a cwd containing a newline can never match its entry on read: it simply
+  # never gets a cache hit)
+  tmp=$(mktemp "$LENS_CACHE/.git.XXXXXX" 2>/dev/null) || return 0
   { printf 'v1 %s %s\n' "$NOW" "$G_GITDIR"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$GIT_UNTRACKED" "$G_STATE" "${G_HEAD:--}" \
       "$G_AHEAD" "$G_BEHIND" "$G_DIRTY" "$CWD"
@@ -1435,6 +1439,8 @@ lens_apply_defaults() {
   _int_or GIT_CACHE_TTL 5
   _int_or GIT_BRANCH_MAX 24
   case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
+  case "$GIT_UNTRACKED" in 0|false|no|off) GIT_UNTRACKED=0 ;; *) GIT_UNTRACKED=1 ;; esac
+  case "$GIT_AHEAD_BEHIND" in 0|false|no|off) GIT_AHEAD_BEHIND=0 ;; *) GIT_AHEAD_BEHIND=1 ;; esac
 }
 
 # 6. Theme: T_* defaults per role, plus icons and bar characters.
