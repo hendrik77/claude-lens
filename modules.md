@@ -6,7 +6,7 @@
 
 | Module | Full output | Compact output | JSON field | Status |
 |---|---|---|---|---|
-| `user_host` | `user@host` | `u@host` | `whoami`/`hostname` | ✓ always |
+| `user_host` | `user@host` | `u@host` | `$USER`/`$HOSTNAME` (`whoami`/`hostname` as fallback) | ✓ always |
 | `cwd` | `/home/user/dev/myproject` | `myproject` | `.cwd` | ✓ confirmed |
 | `git` | `main*` | `main*` | git CLI | ✓ script |
 | `model` | `claude-sonnet-4-6` | `sonnet 4.6` | `.model.id`, `.model.display_name` | ✓ confirmed |
@@ -222,6 +222,43 @@ The `cost` module displays `.cost.total_cost_usd` — the **cumulative session c
 - `lines` counts lines Claude added and removed this session; hides while both are 0.
 - `fast_mode` shows only while fast mode is on.
 - `output_style` hides for the `default` style.
+
+## Custom modules and overrides
+
+Write a module as two functions in `~/.claude/statusline.conf` (the config is sourced before the line is drawn, so it survives upgrades of `statusline-command.sh`). Each prints its text to stdout; printing nothing hides the module. Then add the name (lower case letters and `_`) to `MODULES`:
+
+```bash
+MODULES="workspace git branch_age cost"
+
+render_branch_age_full()    { printf '%s' "$(paint GIT "3d old")"; }
+render_branch_age_compact() { printf '3d'; }
+```
+
+A function named like a built-in **replaces** the built-in module of that name (new in 1.1; in 1.0 the built-in always won):
+
+```bash
+# cost with a rounded dollar sign, but only above 1 dollar
+render_cost_full() { [[ -n "$COST_USD" ]] && printf '%s' "$(paint COST "$$ ${COST_USD%.*}")"; }
+# keep the built-in text and wrap it
+render_git_full() { printf '(%s)' "$(lens_builtin git full)"; }
+```
+
+Helpers for these functions: `paint ROLE TEXT` (color by role, plain when the role has none), `icon NAME` (Nerd Font icon when `ICONS=nerd`), `glyph NAME` (`pause`, `clock`, `bolt`), `strip_ansi TEXT` and `lens_builtin MODULE MODE` (the built-in rendering). The payload variables are set when the functions run: `CWD`, `MODEL`, `MODEL_NAME`, `COST_USD`, `SESSION`, `VERSION`, and so on (see the jq list in `statusline-command.sh`). Whole-number forms are also available: `CONTEXT_PCT_I`, `TOKENS_USED_I`, `TOKENS_MAX_I`, `DURATION_MS_I`, `API_DURATION_MS_I`, and hundredths `COST_X100`, `RATE_5H_X100`, `RATE_7D_X100`. Use these for arithmetic: they never contain exponents or decimals, and bash arithmetic does not depend on the locale.
+
+Notes: a `declare` in the config (without `-g`, which bash 3.2 lacks) is local to the loader, so use plain assignments or `export`. `render_*` errors are discarded.
+
+## Environment variables for tests and tools
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `CLAUDE_LENS_CONF` | Path of the global config | `~/.claude/statusline.conf` |
+| `CLAUDE_LENS_DIR` | Hook state directory | `~/.claude/lens` |
+| `CLAUDE_LENS_CACHE` | Cache directory (used by later modules) | `$CLAUDE_LENS_DIR/cache` |
+| `CLAUDE_LENS_WIDTH` | Forces the line width in characters; beats `tput` and `COLUMNS` | terminal width, then `COLUMNS`, then `MAX_WIDTH` |
+| `CLAUDE_LENS_NOW` | Epoch seconds used for ages (also read by `lens-hook.sh`) | the current time |
+| `NO_COLOR` | Any value disables all color, in the environment or in the config | unset |
+
+`statusline-command.sh` can be sourced as a library (it prints and reads nothing until `main` is called; it runs `main` only when executed), which is how the tests and the preview tool use it.
 
 ## Additional payload fields (not yet modules)
 
