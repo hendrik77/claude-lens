@@ -4,6 +4,7 @@
 
 _mk_suite() {  # creates $T/golden/<name> cases and $T/fake.sh
   T=$(mktemp -d "${TMPDIR:-/tmp}/lens.XXXXXX") || exit 1
+  trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/golden/good" "$T/golden/bad" "$T/golden/xf" "$T/golden/xp"
   cat >"$T/fake.sh" <<'FAKE'
 #!/usr/bin/env bash
@@ -49,7 +50,6 @@ test_runner_passes_matching_golden() {
   _run_suite good
   assert_status 0 "$RC" "matching case must pass"
   assert_contains "$OUT" "ok  golden/good"
-  rm -rf "$T"
 }
 
 test_runner_fails_on_mismatch() {
@@ -57,7 +57,6 @@ test_runner_fails_on_mismatch() {
   _run_suite bad
   assert_ne 0 "$RC" "mismatching case must fail the run"
   assert_contains "$OUT" "FAIL golden/bad"
-  rm -rf "$T"
 }
 
 test_runner_xfail_keeps_run_green() {
@@ -65,7 +64,6 @@ test_runner_xfail_keeps_run_green() {
   _run_suite xf
   assert_status 0 "$RC" "a failing xfail case must not fail the run"
   assert_contains "$OUT" "xfail golden/xf"
-  rm -rf "$T"
 }
 
 test_runner_xpass_fails_run() {
@@ -73,7 +71,6 @@ test_runner_xpass_fails_run() {
   _run_suite xp
   assert_ne 0 "$RC" "a passing xfail case must fail the run (remove the marker)"
   assert_contains "$OUT" "XPASS golden/xp"
-  rm -rf "$T"
 }
 
 test_runner_update_rewrites_expected() {
@@ -81,12 +78,10 @@ test_runner_update_rewrites_expected() {
   _run_suite --update bad
   assert_status 0 "$RC"
   assert_eq "hello" "$(cat "$T/golden/bad/expected.plain")" "expected.plain updated"
-  rm -rf "$T"
 }
 
 test_runner_update_skips_xfail() {
   _mk_suite
   _run_suite --update xf
   assert_eq "WRONG" "$(cat "$T/golden/xf/expected.plain")" "xfail goldens are hand-written"
-  rm -rf "$T"
 }

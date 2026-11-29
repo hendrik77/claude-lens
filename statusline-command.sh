@@ -194,6 +194,14 @@ glyph() {
   fi
 }
 
+# _tilde PATH — PATH with a leading $HOME shown as ~ (explicit prefix test:
+# bash 3.2 and 5 disagree on a backslash-tilde in ${x/#pat/\~}).
+_tilde() {
+  if [[ -n "$HOME" && "$1" == "$HOME"* ]]; then printf '%s' "~${1#"$HOME"}"
+  else printf '%s' "$1"
+  fi
+}
+
 strip_ansi() { printf '%s' "$1" | sed "s/${ESC}\[[0-9;]*m//g"; }
 
 # ── user_host ──────────────────────────────────────────────────────────────
@@ -219,9 +227,9 @@ render_cwd_compact() {
   [[ -z "$CWD" ]] && return
   local text
   case "${CWD_COMPACT:-basename}" in
-    tilde) text="${CWD/#$HOME/\~}" ;;
+    tilde) text=$(_tilde "$CWD") ;;
     short)
-      local rel="${CWD/#$HOME/\~}"
+      local rel; rel=$(_tilde "$CWD")
       local base; base=$(basename "$rel")
       local dir;  dir=$(dirname "$rel")
       local short_dir
@@ -625,7 +633,7 @@ render_badges_compact() {
 # ── workspace ──────────────────────────────────────────────────────────────
 render_workspace_full() {
   [[ -z "$WORKSPACE_DIR" ]] && return
-  paint WORKSPACE "$(icon folder)${WORKSPACE_DIR/#$HOME/\~}"
+  paint WORKSPACE "$(icon folder)$(_tilde "$WORKSPACE_DIR")"
 }
 render_workspace_compact() {
   [[ -z "$WORKSPACE_DIR" ]] && return
