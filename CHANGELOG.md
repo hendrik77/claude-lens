@@ -7,6 +7,22 @@ and the project uses [Semantic Versioning](https://semver.org/) as defined in
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-29
+
+Stats release. Everything here is opt-in, and default output is unchanged.
+
+### Added
+- Daily stats log: run `install.sh --stats` or `claude-lens stats --enable`, and the hooks append one JSON line per event to `~/.claude/lens/stats/YYYY-MM-DD.jsonl`. Each line holds the session start, turn start and end, tool use and failure, compaction, session end, durations and the cost snapshot. Prompt text, tool input and file paths are never logged. Old files are pruned after `STATS_RETENTION_DAYS` (90) days ([ADR 0008](docs/adr/0008-stats-log.md)).
+- `claude-lens stats [today|yesterday|week|month|YYYY-MM-DD] [--json]` shows sessions, turns, the top 5 tools, failures, compactions, active time, average and longest turn, and cost. Sessions that run past midnight are split per day. Turn logging on or off with `--enable` and `--disable [--purge]`. `--disable` keeps the logs in `stats.off/`.
+- `usage` can show today's cost across all sessions (`COST_SCOPE=day`, e.g. `~$2.30 today`) and colour it against `COST_DAILY_BUDGET` at `COST_BUDGET_WARN`/`COST_BUDGET_CRIT` percent (80/100). This needs stats on, and it falls back to the session cost otherwise.
+- `install.sh --stats` / `--no-stats`.
+
+### Changed
+- `hooks.json` also wires `SessionEnd` and `PostToolUseFailure`.
+
+### Upgrade notes
+- Re-run `install.sh` to add the two new hook events. Stats stay off until you enable them.
+
 ## [1.3.0] - 2026-11-29
 
 Modules release. Default output only gains information: ahead/behind counts on `git`.
@@ -74,7 +90,8 @@ Existing `statusline.conf` files and `settings.json` entries keep working.
 - Hook-fed modules via `lens-hook.sh`: tasks, last tool, last turn, waiting, compaction, permission.
 - Themes (`default`, `mono`, `solarized`, `nerd-font`), `COLOR_<ROLE>` overrides, bar settings, `NO_COLOR`, `NO_EMOJI`, `ICONS=nerd`.
 
-[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/hendrik77/claude-lens/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/hendrik77/claude-lens/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/hendrik77/claude-lens/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hendrik77/claude-lens/compare/v1.0...v1.1.0

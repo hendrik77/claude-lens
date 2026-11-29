@@ -1,6 +1,6 @@
 # claude-lens: plan for v1.1 to v1.4
 
-> Status: **approved 2026-11-29.** All six open questions in section 7 were answered with the recommended option.
+> Status: **approved 2026-11-29; v1.1.0–v1.4.0 implemented.** All six open questions in section 7 were answered with the recommended option.
 
 ## Review notes (lead)
 
