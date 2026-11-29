@@ -33,7 +33,7 @@ test_sourcing_has_no_side_effects() {
     . "$ROOT/statusline-command.sh"; rc=$?
     printf "rc=%s main=%s mods=[%s] ver=%s" "$rc" "$(declare -F main)" "${MODULES-unset}" "$CLAUDE_LENS_VERSION"
   ' </dev/null 2>"$H/err")
-  assert_eq 'rc=0 main=main mods=[unset] ver=1.2.0' "$out"
+  assert_eq 'rc=0 main=main mods=[unset] ver=1.3.0' "$out"
   assert_empty "$(cat "$H/err")" "sourcing must not write to stderr"
   assert_eq "" "$(ls -A "$H/home/.claude")" "sourcing must not create files"
 }
@@ -54,7 +54,7 @@ test_runs_when_executed_not_sourced() {
 
 test_version_variable() {
   _core_setup
-  assert_eq '1.2.0' "$(_lib 'printf %s "$CLAUDE_LENS_VERSION"')"
+  assert_eq '1.3.0' "$(_lib 'printf %s "$CLAUDE_LENS_VERSION"')"
 }
 
 # ── _fmt_fixed ─────────────────────────────────────────────────────────────
@@ -296,7 +296,7 @@ case "\$*" in *rev-parse*) echo main ;; esac
 EOF
   chmod +x "$H/bin/git"
   _lens NO_COLOR=1 PATH="$H/bin:$PATH" MODULES=git >/dev/null
-  assert_contains "$(cat "$H/gitlog")" 'locks=0 args=-C /work/demo/app status --porcelain'
+  assert_contains "$(cat "$H/gitlog")" 'locks=0 args=-c core.fsmonitor= -C /work/demo/app status --porcelain=v2 --branch'
 }
 
 # ── lens-hook.sh ───────────────────────────────────────────────────────────

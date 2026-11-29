@@ -1,0 +1,2 @@
+MODULES="rate_limit"
+RATE_LIMIT_DECIMALS=1

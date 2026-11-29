@@ -1,0 +1,3 @@
+MODULES="rate_limit"
+RATE_WARN=80
+RATE_CRIT=95

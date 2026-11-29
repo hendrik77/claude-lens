@@ -7,6 +7,26 @@ and the project uses [Semantic Versioning](https://semver.org/) as defined in
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-29
+
+Modules release. Default output only gains information: ahead/behind counts on `git`.
+
+### Added
+- `usage` module: session cost plus 5-hour and weekly quota, e.g. `$1.68 · 5h 32% · wk 51%`. Each part is coloured by its own level, and parts without data hide (API-key users see only the cost).
+- Cost and rate-limit warnings: `COST_WARN`/`COST_CRIT` (USD) and `RATE_WARN`/`RATE_CRIT` (%, default `BAR_WARN`/`BAR_CRIT`) colour the values `OK`/`WARN`/`CRIT`. `RATE_LIMIT_WINDOW` accepts `both` and `max`. `RATE_LIMIT_RESET=1` shows a reset countdown (`↻2h10m`). `RATE_LIMIT_DECIMALS` sets the precision.
+- Contextual visibility: `CONTEXT_BAR_SHOW_AT`, `TOKENS_SHOW_AT`, `RATE_LIMIT_SHOW_AT`, `COST_SHOW_AT` and `LAST_TURN_SHOW_AT` hide a module until it crosses the threshold (default 0 = always shown).
+- `alerts` module: shows only what needs attention, e.g. `ctx 85% · turn 4m · 5h 91% · cache 40s · >200k`. Thresholds are set with `ALERT_*`, and it renders nothing when all is fine.
+- `cache` module: prompt cache warm/cold and time to expiry (needs `refreshInterval` in settings to tick).
+- `git` settings: `GIT_CACHE_TTL` (5 s), `GIT_UNTRACKED`, `GIT_AHEAD_BEHIND`, `GIT_DIRTY_SYMBOL`, `GIT_AHEAD_SYMBOL`, `GIT_BEHIND_SYMBOL`, `GIT_BRANCH_MAX`, and colour role `GIT_DIRTY` ([ADR 0007](docs/adr/0007-git-status-cache.md)).
+
+### Changed
+- `git` runs a single `git status --porcelain=v2` and caches the result, so a cache hit runs no git at all. It shows `↑N↓M` when ahead or behind (`GIT_AHEAD_BEHIND=0` restores the 1.2 output), and a detached HEAD shows the short commit id instead of `HEAD`.
+- The `power-user` preset shows rate limits as whole percents (`RATE_LIMIT_DECIMALS=0`).
+
+### Security
+- The repository's fsmonitor hook is never run by the status line.
+- Project config files cannot change warning thresholds (`*_WARN`, `*_CRIT`, `ALERT_*`, `*_SHOW_AT`) or drop the `alerts` module.
+
 ## [1.2.0] - 2026-11-29
 
 Configuration release. Without the new keys, output is the same as 1.1.
@@ -54,7 +74,8 @@ Existing `statusline.conf` files and `settings.json` entries keep working.
 - Hook-fed modules via `lens-hook.sh`: tasks, last tool, last turn, waiting, compaction, permission.
 - Themes (`default`, `mono`, `solarized`, `nerd-font`), `COLOR_<ROLE>` overrides, bar settings, `NO_COLOR`, `NO_EMOJI`, `ICONS=nerd`.
 
-[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/hendrik77/claude-lens/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/hendrik77/claude-lens/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hendrik77/claude-lens/compare/v1.0...v1.1.0
 [1.0.0]: https://github.com/hendrik77/claude-lens/releases/tag/v1.0

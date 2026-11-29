@@ -1,0 +1,3 @@
+MODULES="git"
+COLOR_GIT="blue"
+COLOR_GIT_DIRTY="red"
