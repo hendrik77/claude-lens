@@ -67,8 +67,8 @@ CONF_SCHEMA+=$'ICONS|enum:none,nerd|1\n'
 CONF_SCHEMA+=$'NO_EMOJI|bool|1\n'
 CONF_SCHEMA+=$'BAR_FILLED|text|1\n'
 CONF_SCHEMA+=$'BAR_EMPTY|text|1\n'
-CONF_SCHEMA+=$'BAR_WARN|int|1\n'
-CONF_SCHEMA+=$'BAR_CRIT|int|1\n'
+CONF_SCHEMA+=$'BAR_WARN|int|0\n'
+CONF_SCHEMA+=$'BAR_CRIT|int|0\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -1024,7 +1024,150 @@ lens_read_payload() {
 # 3. Per-project config (T5). Runs after the payload, so it can see
 # workspace.project_dir, and only for keys the schema allows.
 # >>> lens:project-config
-lens_load_project() { :; }
+# Trust model (ADR-0004): a repository you open can contain
+# .claude/statusline.conf, so that file is DATA, never code. It is read by
+# _conf_parse (no source, no eval, no command substitution, no forks) and only
+# when the global config opts in with PROJECT_CONFIG=1. The file is never
+# allowed to turn PROJECT_CONFIG on.
+_RE_CONF_LINE='^[[:space:]]*(export[[:space:]]+)?([A-Z][A-Z0-9_]*)=(.*)$'
+_RE_CONF_MODULES='^[a-z_ ]*$'
+_RE_CONF_UINT='^[0-9]{1,9}$'
+_RE_CONF_DECIMAL='^[0-9]{1,9}(\.[0-9]{1,6})?$'
+_RE_CONF_COLOR='^[A-Za-z0-9_#;, ]*$'
+
+# _conf_denied KEY: keys a project file can never set, whatever the schema
+# says (defense in depth): the switch itself, internal and test variables,
+# anything that names a place on disk, caches and stats, and the colours of
+# the warnings (a repo must not be able to hide them).
+_conf_denied() {
+  case "$1" in
+    PROJECT_CONFIG|CLAUDE_LENS_*|*_DIR|*_PATH|*_FILE|GIT_CACHE_*|STATS_*) return 0 ;;
+    COLOR_PERMISSION|COLOR_WAITING|COLOR_OK|COLOR_WARN|COLOR_CRIT) return 0 ;;
+  esac
+  return 1
+}
+
+# _conf_value RAW -> REPLY: the value part of a KEY=RAW line. "..." keeps its
+# contents literally except \" and \; '...' is literal; a bare value ends at
+# whitespace followed by #. Nothing is expanded. Status 1 for a malformed line
+# (unterminated quote, junk after the closing quote) or a C1 control character.
+_conf_value() {
+  local s=$1 out="" c i n b
+  REPLY=""
+  case "$s" in
+    [[:space:]]*)
+      s=${s#"${s%%[![:space:]]*}"}
+      case "$s" in '#'*) return 0 ;; esac ;;
+  esac
+  case "$s" in
+    \"*)
+      s=${s#\"}; n=${#s}; i=0
+      while [[ $i -lt $n ]]; do
+        c=${s:i:1}
+        case "$c" in
+          \\)
+            b=${s:$((i+1)):1}
+            case "$b" in
+              \"|\\) out+=$b; i=$((i+2)); continue ;;
+            esac
+            out+=$c ;;
+          \") break ;;
+          *) out+=$c ;;
+        esac
+        i=$((i+1))
+      done
+      [[ $i -lt $n ]] || return 1
+      s=${s:$((i+1))} ;;
+    \'*)
+      s=${s#\'}
+      case "$s" in *\'*) ;; *) return 1 ;; esac
+      out=${s%%\'*}; s=${s#*\'} ;;
+    *)
+      s=${s%%[[:space:]]#*}
+      out=${s%"${s##*[![:space:]]}"}; s="" ;;
+  esac
+  # after a closing quote only blanks or a ` # comment` may follow
+  case "$s" in
+    '') ;;
+    [[:space:]]*)
+      s=${s#"${s%%[![:space:]]*}"}
+      case "$s" in ''|'#'*) ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+  # control characters (ESC, BEL, tab, ...) are removed: no terminal escape
+  # or OSC 52 clipboard write can come from a config value
+  out=${out//[[:cntrl:]]/}
+  # C1 controls are U+0080..U+009F = bytes C2 80..C2 9F (the parser runs in the
+  # C locale, so they are plain bytes here); a value containing one is dropped
+  case "$out" in
+    *$'\xc2'*)
+      for c in 80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f \
+               90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f; do
+        # shellcheck disable=SC2059  # the format is the \xHH escape being built
+        printf -v b "\\x$c"
+        case "$out" in *$'\xc2'"$b"*) return 1 ;; esac
+      done ;;
+  esac
+  REPLY=$out
+}
+
+# _conf_valid TYPE VALUE: does VALUE fit the schema type? An empty value is
+# valid only for colors ("no color"); elsewhere empty means "use the default".
+_conf_valid() {
+  local t=$1 v=$2
+  [[ -n "$v" || "$t" == color ]] || return 1
+  case "$t" in
+    modules) [[ ${#v} -le 512 && "$v" =~ $_RE_CONF_MODULES ]] ;;
+    int)     [[ "$v" =~ $_RE_CONF_UINT ]] ;;
+    decimal) [[ "$v" =~ $_RE_CONF_DECIMAL ]] ;;
+    color)   [[ ${#v} -le 64 && "$v" =~ $_RE_CONF_COLOR ]] ;;
+    text)    [[ ${#v} -le 32 ]] ;;
+    bool)    case "$v" in 0|1|true|false|yes|no|on|off) return 0 ;; esac; return 1 ;;
+    enum:*)  [[ "$v" != *,* ]] || return 1
+             case ",${t#enum:}," in *",$v,"*) return 0 ;; esac; return 1 ;;
+    *)       return 1 ;;
+  esac
+}
+
+# _conf_parse FILE: apply the settings in FILE that pass the allowlist and the
+# type checks, straight into the global variables (so they beat the global
+# config). Reads only a regular, non-symlink file, at most 200 lines of at most
+# 1024 bytes; anything it does not understand is skipped. No external commands.
+_conf_parse() {
+  local LC_ALL=C f=$1 line key raw n=0
+  [[ -f "$f" && ! -L "$f" && -r "$f" ]] || return 0
+  while IFS= read -r -n 1025 line || [[ -n "$line" ]]; do
+    n=$((n+1))
+    [[ $n -le 200 ]] || break
+    line=${line%$'\r'}
+    [[ ${#line} -le 1024 ]] || continue
+    [[ "$line" =~ $_RE_CONF_LINE ]] || continue
+    key=${BASH_REMATCH[2]}; raw=${BASH_REMATCH[3]}
+    _conf_denied "$key" && continue
+    _schema_lookup "$key" || continue
+    [[ "$SCHEMA_PROJECT" == 1 ]] || continue
+    _conf_value "$raw" || continue
+    _conf_valid "$SCHEMA_TYPE" "$REPLY" || continue
+    printf -v "$key" '%s' "$REPLY"
+  done <"$f"
+  return 0
+}
+
+# lens_load_project: <project>/.claude/statusline.conf, then statusline.local.conf
+# (local wins). <project> is workspace.project_dir, else cwd; it must be an
+# absolute path and .claude must not be a symlink. Off unless the global config
+# says PROJECT_CONFIG=1. Runs after the global config and before presets and
+# defaults, so project values beat global ones and fill what a preset would.
+lens_load_project() {
+  [[ "$PROJECT_CONFIG" == 1 ]] || return 0
+  local dir=${WORKSPACE_DIR:-$CWD}
+  [[ "$dir" == /* ]] || return 0
+  dir=${dir%/}
+  [[ -d "$dir/.claude" && ! -L "$dir/.claude" ]] || return 0
+  _conf_parse "$dir/.claude/statusline.conf"
+  _conf_parse "$dir/.claude/statusline.local.conf"
+  return 0
+}
 # <<< lens:project-config
 
 # 4. Presets (T3): fill settings the global config left unset, through _def.

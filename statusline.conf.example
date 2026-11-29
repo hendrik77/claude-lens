@@ -9,6 +9,12 @@ MODULES="user_host workspace git model tokens cost session_id rate_limit badges 
 #   last_tool waiting compaction last_turn permission tasks
 # e.g. MODULES="workspace git model context_bar waiting last_tool last_turn compaction tasks"
 
+# Per-project config (off by default; only honoured here, in the global config).
+# When 1, <project>/.claude/statusline.conf and statusline.local.conf are read
+# as plain KEY=value lines (never run as bash) and override this file. Only
+# display settings are allowed; see modules.md "Per-project config".
+# PROJECT_CONFIG=1
+
 # Layout
 MAX_WIDTH=120          # fallback if terminal width can't be detected
 SEPARATOR=" | "        # rendered between modules

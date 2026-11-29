@@ -1,0 +1,4 @@
+PROJECT_CONFIG=1
+MODULES="user_host workspace model tokens cost"
+SEPARATOR=" | "
+THEME=default
