@@ -34,6 +34,8 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `compaction` | `2 compactions` | `⟲2` (hook) |
 | `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
 | `permission` | `plan mode` | `plan` (hook) |
+| `alerts` | `ctx 85% · turn 4m · 5h 91%` | same; only what triggered, hidden when nothing did |
+| `cache` | `cache 4m` / `cache cold` | `c 4m` (needs `refreshInterval` to tick) |
 
 Modules marked (hook) need the hooks, which the installer sets up.
 

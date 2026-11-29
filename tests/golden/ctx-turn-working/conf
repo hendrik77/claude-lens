@@ -1,0 +1,2 @@
+MODULES="user_host last_turn"
+LAST_TURN_SHOW_AT=60

@@ -41,6 +41,7 @@ _RE_FAMILY='claude-([a-z]*)-(.*)$'
 COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
   PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
   VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT"
+COLOR_ROLES+=" CACHE"
 # <<< lens:color-roles
 
 # Settings table, one "KEY|type|project_ok" line per key. Types: modules,
@@ -72,6 +73,21 @@ CONF_SCHEMA+=$'BAR_CRIT|int|0\n'
 CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
 CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
 CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
+CONF_SCHEMA+=$'CONTEXT_BAR_SHOW_AT|decimal|1\n'
+CONF_SCHEMA+=$'TOKENS_SHOW_AT|decimal|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_SHOW_AT|decimal|1\n'
+CONF_SCHEMA+=$'COST_SHOW_AT|decimal|1\n'
+CONF_SCHEMA+=$'LAST_TURN_SHOW_AT|int|1\n'
+CONF_SCHEMA+=$'ALERT_CONTEXT|int|1\n'
+CONF_SCHEMA+=$'ALERT_CONTEXT_CRIT|int|1\n'
+CONF_SCHEMA+=$'ALERT_TURN_SECS|int|1\n'
+CONF_SCHEMA+=$'ALERT_TURN_SECS_CRIT|int|1\n'
+CONF_SCHEMA+=$'ALERT_RATE|int|1\n'
+CONF_SCHEMA+=$'ALERT_RATE_CRIT|int|1\n'
+CONF_SCHEMA+=$'ALERT_COST|decimal|1\n'
+CONF_SCHEMA+=$'ALERT_COST_CRIT|decimal|1\n'
+CONF_SCHEMA+=$'ALERT_CACHE_SECS|int|1\n'
+CONF_SCHEMA+=$'ALERT_CACHE_SECS_CRIT|int|1\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -904,6 +920,151 @@ _mod_workspace_compact() {
   _icon folder
   _paint WORKSPACE "${REPLY}${p}"
 }
+# ── contextual visibility (T8) ─────────────────────────────────────────────
+# <MOD>_SHOW_AT hides a module until its metric reaches the threshold (>=).
+# Unset, empty, 0 or not a number = always shown (v1.0 behaviour). Thresholds
+# and metrics are compared as value*100 (so cost works without float math).
+# _metric_<mod> leaves the metric in REPLY, "" when it has none (the module
+# then decides for itself).
+_RE_DEC='^([0-9]*)(\.([0-9]*))?$'
+# _dec_x100 VALUE -> REPLY: "1.5" -> 150, ".5" -> 50, "2" -> 200 (extra
+# decimals are cut off). Status 1 for anything that is not a plain decimal.
+_dec_x100() {
+  local ip fp
+  REPLY=""
+  [[ "$1" =~ $_RE_DEC ]] || return 1
+  ip=${BASH_REMATCH[1]}; fp=${BASH_REMATCH[3]}
+  [[ -n "$ip$fp" && ${#ip} -le 9 ]] || return 1
+  fp="${fp}00"
+  REPLY=$(( 10#${ip:-0} * 100 + 10#${fp:0:2} ))
+}
+_metric_context_bar() { REPLY=""; [[ -n "$CONTEXT_PCT_I" ]] && REPLY=$(( CONTEXT_PCT_I * 100 )); return 0; }
+_metric_tokens()      { _metric_context_bar; }
+_metric_cost()        { REPLY=$COST_X100; }
+_metric_rate_limit()  { _rate_pick; REPLY=$_RATE_X100; }
+# last_turn: seconds of the running turn; 0 between turns, so with a threshold
+# the module shows only while a turn has run for at least N seconds.
+_metric_last_turn() {
+  _turn_state
+  if [[ "$_TS_STATE" == working ]]; then REPLY=$(( _TS_SECS * 100 )); else REPLY=0; fi
+}
+# _visible MOD: status 0 if MOD should render
+_visible() {
+  local key thr
+  case "$1" in
+    context_bar) key=$CONTEXT_BAR_SHOW_AT ;;
+    tokens)      key=$TOKENS_SHOW_AT ;;
+    rate_limit)  key=$RATE_LIMIT_SHOW_AT ;;
+    cost)        key=$COST_SHOW_AT ;;
+    last_turn)   key=$LAST_TURN_SHOW_AT ;;
+    *) return 0 ;;
+  esac
+  [[ -n "$key" ]] || return 0
+  _dec_x100 "$key" || return 0
+  thr=$REPLY
+  (( thr > 0 )) || return 0
+  "_metric_$1"
+  [[ "$REPLY" =~ $_RE_INT15 ]] || return 0
+  (( REPLY >= thr )) && { REPLY=""; return 0; }
+  return 1
+}
+
+# ── alerts ─────────────────────────────────────────────────────────────────
+# Only what has triggered, e.g. "ctx 85% · turn 4m · 5h 91% · cache 40s", each
+# item in WARN or CRIT. Empty (module hidden, no separator) when nothing fired.
+# ALERT_x = 0 (or ALERT_COST unset) turns that item off; ALERT_x_CRIT = 0 or
+# unset means the item never goes CRIT.
+_AL_OUT=""
+# _alert_add LEVEL TEXT
+_alert_add() {
+  _paint "$1" "$2"
+  _AL_OUT+="${_AL_OUT:+$_AL_SEP}$REPLY"
+}
+# _alert_item VALUE WARN CRIT TEXT: add TEXT if VALUE >= WARN (WARN > 0)
+_alert_item() {
+  local lvl=WARN
+  (( $2 > 0 && $1 >= $2 )) || return 0
+  (( $3 > 0 && $1 >= $3 )) && lvl=CRIT
+  _alert_add "$lvl" "$4"
+}
+_mod_alerts_full() {
+  local v w c lbl
+  _AL_OUT=""
+  _paint SEPARATOR " · "; _AL_SEP=$REPLY
+  if [[ -n "$CONTEXT_PCT_I" ]]; then
+    _alert_item "$CONTEXT_PCT_I" "$ALERT_CONTEXT" "$ALERT_CONTEXT_CRIT" "ctx ${CONTEXT_PCT_I}%"
+  fi
+  _turn_state
+  if [[ "$_TS_STATE" == working ]]; then
+    _fmt_dur "$_TS_SECS"
+    _alert_item "$_TS_SECS" "$ALERT_TURN_SECS" "$ALERT_TURN_SECS_CRIT" "turn $REPLY"
+  fi
+  v=""; lbl=""
+  if [[ -n "$RATE_5H_X100" ]]; then v=$RATE_5H_X100; lbl="5h $RATE_5H_I"; fi
+  if [[ -n "$RATE_7D_X100" ]] && { [[ -z "$v" ]] || (( RATE_7D_X100 > v )); }; then
+    v=$RATE_7D_X100; lbl="7d $RATE_7D_I"
+  fi
+  if [[ -n "$v" ]]; then
+    _alert_item "$v" $(( ALERT_RATE * 100 )) $(( ALERT_RATE_CRIT * 100 )) "${lbl}%"
+  fi
+  if [[ -n "$COST_X100" ]] && _dec_x100 "$ALERT_COST"; then
+    w=$REPLY; c=0
+    _dec_x100 "$ALERT_COST_CRIT" && c=$REPLY
+    _fmt_fixed "$COST_X100" 2
+    _alert_item "$COST_X100" "$w" "$c" "cost \$${REPLY}"
+  fi
+  _cache_state
+  # expiring soon: warm, and no more than ALERT_CACHE_SECS left (smaller is worse)
+  if [[ "$_CS_STATE" == warm && -n "$_CS_SECS" ]] && (( ALERT_CACHE_SECS > 0 && _CS_SECS <= ALERT_CACHE_SECS )); then
+    _fmt_dur "$_CS_SECS"
+    if (( ALERT_CACHE_SECS_CRIT > 0 && _CS_SECS <= ALERT_CACHE_SECS_CRIT )); then
+      _alert_add CRIT "cache $REPLY"
+    else
+      _alert_add WARN "cache $REPLY"
+    fi
+  fi
+  [[ "$EXCEEDS_200K" == true ]] && _alert_add WARN ">200k"
+  REPLY=$_AL_OUT
+}
+_mod_alerts_compact() { _mod_alerts_full; }
+
+# ── cache ──────────────────────────────────────────────────────────────────
+# Prompt-cache state from .prompt_cache.warm / .expires_at. The countdown only
+# ticks when the status line redraws: set statusLine.refreshInterval.
+# _cache_state -> _CS_STATE (warm|cold|""), _CS_SECS (seconds left, "" if unknown)
+_cache_state() {
+  _CS_STATE="" _CS_SECS=""
+  [[ -n "$PROMPT_CACHE_EXPIRES" ]] && _CS_SECS=$(( PROMPT_CACHE_EXPIRES - NOW ))
+  case "$PROMPT_CACHE_WARM" in
+    true)  _CS_STATE=warm ;;
+    false) _CS_STATE=cold ;;
+    *)     [[ -n "$_CS_SECS" ]] && _CS_STATE=warm ;;
+  esac
+  if [[ "$_CS_STATE" == warm && -n "$_CS_SECS" ]] && (( _CS_SECS < 0 )); then
+    _CS_STATE=cold _CS_SECS=""
+  fi
+  [[ "$_CS_STATE" == cold ]] && _CS_SECS=""
+  return 0
+}
+_mod_cache_full() {
+  REPLY=""
+  _cache_state
+  case "$_CS_STATE" in
+    warm) if [[ -n "$_CS_SECS" ]]; then _fmt_dur "$_CS_SECS"; _paint CACHE "cache $REPLY"
+          else _paint CACHE "cache warm"; fi ;;
+    cold) _paint CACHE "cache cold" ;;
+  esac
+}
+_mod_cache_compact() {
+  REPLY=""
+  _cache_state
+  case "$_CS_STATE" in
+    warm) if [[ -n "$_CS_SECS" ]]; then _fmt_dur "$_CS_SECS"; _paint CACHE "c $REPLY"
+          else _paint CACHE "c warm"; fi ;;
+    cold) _paint CACHE "c cold" ;;
+  esac
+}
+
 # <<< lens:modules
 
 # ── pipeline ───────────────────────────────────────────────────────────────
@@ -993,6 +1154,9 @@ lens_read_payload() {
   @sh "RATE_5H_X100=\(x100(.rate_limits.five_hour.used_percentage))",
   @sh "RATE_7D_I=\(ir(.rate_limits.seven_day.used_percentage))",
   @sh "RATE_5H_I=\(ir(.rate_limits.five_hour.used_percentage))",
+  @sh "PROMPT_CACHE_WARM=\(g(.prompt_cache.warm) | if . == null then "" else tostring end)",
+  @sh "PROMPT_CACHE_EXPIRES=\(iv(.prompt_cache.expires_at))",
+  @sh "EXCEEDS_200K=\(v(.exceeds_200k_tokens))",
   # <<< lens:payload-fields
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
@@ -1000,9 +1164,14 @@ lens_read_payload() {
   # Integers only, whatever jq printed (no exponents, no overflow into bash).
   local _v
   for _v in TOKENS_USED_I TOKENS_MAX_I CONTEXT_PCT_I COST_X100 DURATION_MS_I \
-            API_DURATION_MS_I RATE_7D_X100 RATE_5H_X100 RATE_7D_I RATE_5H_I; do
+            API_DURATION_MS_I RATE_7D_X100 RATE_5H_X100 RATE_7D_I RATE_5H_I \
+            PROMPT_CACHE_EXPIRES; do
     [[ "${!_v}" =~ $_RE_INT15 ]] || printf -v "$_v" '%s' ''
   done
+  # expires_at in milliseconds -> seconds
+  if [[ -n "$PROMPT_CACHE_EXPIRES" ]] && (( PROMPT_CACHE_EXPIRES > 99999999999 )); then
+    PROMPT_CACHE_EXPIRES=$(( PROMPT_CACHE_EXPIRES / 1000 ))
+  fi
 
   # "now": test hook first, else jq's clock (no `date` fork), else date.
   NOW=${CLAUDE_LENS_NOW:-}
@@ -1285,6 +1454,14 @@ lens_apply_defaults() {
   _def THEME default
   _def BAR_WARN 50
   _def BAR_CRIT 80
+  _def ALERT_CONTEXT 70
+  _def ALERT_CONTEXT_CRIT 90
+  _def ALERT_TURN_SECS 120
+  _def ALERT_TURN_SECS_CRIT 600
+  _def ALERT_RATE 80
+  _def ALERT_RATE_CRIT 95
+  _def ALERT_CACHE_SECS 60
+  _def ALERT_CACHE_SECS_CRIT 15
   # <<< lens:defaults
   # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
   # or default). Removal first, then additions are appended unless present.
@@ -1308,6 +1485,15 @@ lens_apply_defaults() {
   _int_or LAST_TOOL_MAX 30
   _int_or BAR_WARN 50
   _int_or BAR_CRIT 80
+  _int_or ALERT_CONTEXT 70
+  _int_or ALERT_CONTEXT_CRIT 90
+  _int_or ALERT_TURN_SECS 120
+  _int_or ALERT_TURN_SECS_CRIT 600
+  _int_or ALERT_RATE 80
+  _int_or ALERT_RATE_CRIT 95
+  _int_or ALERT_CACHE_SECS 60
+  _int_or ALERT_CACHE_SECS_CRIT 15
+  _int_or LAST_TURN_SHOW_AT 0
   case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
 }
 
@@ -1346,6 +1532,8 @@ lens_colours() {
 # config wins over the built-in; it prints to stdout.
 _render_module() {
   local fn="render_${1}_${2}"
+  REPLY=""
+  _visible "$1" || { REPLY=""; return 0; }
   REPLY=""
   if declare -F "$fn" >/dev/null; then
     REPLY=$("$fn" 2>/dev/null)

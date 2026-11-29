@@ -30,6 +30,8 @@
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
+| `alerts` | `ctx 85% · turn 4m · 5h 91% · cache 40s` | same | `.context_window`, `.rate_limits.*`, `.cost`, `.prompt_cache.*`, hook turn state | ✓ derived |
+| `cache` | `cache 4m` / `cache cold` | `c 4m` / `c cold` | `.prompt_cache.warm`, `.prompt_cache.expires_at` | ✓ needs `refreshInterval` |
 
 Fields verified against a live Claude Code 2.1.332 statusLine payload.
 
@@ -112,7 +114,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `CACHE` (the `cache` module), `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
@@ -195,6 +197,39 @@ Hidden in `default` mode. Shows `plan mode`, `accept edits`, `auto mode`, `don't
 ### tasks
 
 Counts non-completed todos from the latest `TodoWrite`. If no hook state exists it falls back to `~/.claude/tasks.json` (`{"count": N}`) for setups using the older standalone hook. That older hook read `$CLAUDE_TOOL_INPUT`, which Claude Code does not set (tool input arrives on stdin), so it likely never worked; replace it with `lens-hook.sh`.
+
+## Contextual visibility (`*_SHOW_AT`)
+
+A module can stay hidden until it matters. A hidden module leaves no separator. Default: unset or `0` = always shown (same output as v1.2). A value that is not a number is ignored (always shown). The check is `metric >= threshold`, so the exact value shows the module.
+
+| Key | Unit | Metric |
+|---|---|---|
+| `CONTEXT_BAR_SHOW_AT` | % | context used (rounded, as displayed) |
+| `TOKENS_SHOW_AT` | % | the same context percentage |
+| `RATE_LIMIT_SHOW_AT` | % | the window chosen by `RATE_LIMIT_WINDOW` (unrounded, so 41.6 shows at 42 only when it reaches 42.0) |
+| `COST_SHOW_AT` | USD, e.g. `0.50` | session cost, compared in cents (digits beyond cents are ignored) |
+| `LAST_TURN_SHOW_AT` | seconds | the running turn; see below |
+
+`LAST_TURN_SHOW_AT=N` (N > 0): `last_turn` shows only **while Claude is working** (hook state: turn started after the last stop) and the turn has run for at least N seconds. Between turns, and with no hook state, it is hidden. Use `refreshInterval` to see it appear mid-turn. All of these are allowed in a per-project file (they only change what is displayed).
+
+## alerts module
+
+Shows only what has triggered, joined by ` · `, each item in `WARN` or `CRIT` colour; renders nothing (no separator either) when nothing fired. Items, in order:
+
+| Item | Shows when | Defaults (`WARN` / `CRIT`) |
+|---|---|---|
+| `ctx 85%` | context % >= `ALERT_CONTEXT` | 70 / `ALERT_CONTEXT_CRIT` 90 |
+| `turn 4m` | a turn is running >= `ALERT_TURN_SECS` seconds | 120 / `ALERT_TURN_SECS_CRIT` 600 |
+| `5h 91%` or `7d 91%` | the higher of the two windows >= `ALERT_RATE` | 80 / `ALERT_RATE_CRIT` 95 |
+| `cost $4.20` | cost >= `ALERT_COST` (USD) | unset (off) / `ALERT_COST_CRIT` unset |
+| `cache 40s` | prompt cache warm and <= `ALERT_CACHE_SECS` left | 60 / `ALERT_CACHE_SECS_CRIT` 15 (CRIT at or below) |
+| `>200k` | `.exceeds_200k_tokens` is true | always WARN |
+
+Setting a warn threshold to `0` turns that item off; a `_CRIT` of `0` or unset means it never goes CRIT. The turn item needs the hook state; the cache item needs `.prompt_cache` in the payload. The alert thresholds are allowed in a per-project file. Note that a project file can put `alerts` in or out of `MODULES` like any module; the `WARN`/`CRIT` colours cannot be overridden by a project.
+
+## cache module
+
+`cache 4m` while the prompt cache is warm (time left until `.prompt_cache.expires_at`, epoch seconds; milliseconds are accepted), `cache cold` when `.prompt_cache.warm` is false or the expiry has passed, `cache warm` if only the flag is known. Hidden when the payload has no `prompt_cache`. The countdown only moves when the status line redraws, so set `"refreshInterval": 5` in the `statusLine` block of `settings.json` (`install.sh --refresh-interval N` does this).
 
 ## tokens vs context_bar
 

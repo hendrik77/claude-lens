@@ -1,0 +1,4 @@
+MODULES="user_host context_bar cost tokens"
+CONTEXT_BAR_SHOW_AT=50
+COST_SHOW_AT=5
+TOKENS_SHOW_AT=30
