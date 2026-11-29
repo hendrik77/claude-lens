@@ -109,6 +109,27 @@ NO_EMOJI=1               # text badges (H+T) instead of 🔥🤔
 
 See [modules.md](modules.md) for all options.
 
+## Stats
+
+An optional, local-only daily log of your usage. It is off by default.
+
+```sh
+./install.sh --stats          # or: claude-lens stats --enable
+claude-lens stats             # today; also: yesterday, week, month, 2026-11-29
+claude-lens stats week --json
+claude-lens stats --disable   # keeps the logs (--disable --purge deletes them)
+```
+
+While `~/.claude/lens/stats/` exists, the hook appends one JSON line per event
+(session start/end, turn start/end, tool call, tool failure, compaction) to
+`stats/YYYY-MM-DD.jsonl`. It stores event names, tool names, durations and the
+session cost, never prompt text or tool input. Files older than
+`STATS_RETENTION_DAYS` (environment variable, default 90) are removed when a
+session starts. Cost per day is the change in the session's cost, so a session
+that runs past midnight is split between the two days. Upgrading from an
+earlier release: run `install.sh` again so the `SessionEnd` and
+`PostToolUseFailure` hooks are added. Details in `docs/adr/0008-stats-log.md`.
+
 ## Preview
 
 See how your config looks in every theme and width before you commit to one:

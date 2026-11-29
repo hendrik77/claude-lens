@@ -5,7 +5,7 @@ Zero-dependency bash tests. Needs `bash`, `jq` and `git`.
 ```sh
 bash tests/run.sh                    # everything
 bash tests/run.sh git-               # only tests whose name contains "git-"
-bash tests/run.sh --suite golden     # or: --suite unit, installer, cli
+bash tests/run.sh --suite golden     # or: --suite unit, installer, cli, stats
 TEST_BASH=/bin/bash bash tests/run.sh   # run the script under another bash
 bash tests/run.sh --bash /bin/bash
 bash tests/bashisms.sh               # bash 3.2 / BSD lint (also run in CI)
@@ -101,3 +101,11 @@ GNU-only flags (`sed -i`, `stat -c`, `date -d`, `readlink -f`); create temp
 dirs with `mktemp -d "${TMPDIR:-/tmp}/lens.XXXXXX"`.
 `tests/bashisms.sh` enforces the list; `tests/bashisms.allow` lists
 temporary exceptions in v1.0 code.
+
+## Stats tests
+
+`tests/stats/test_*.sh` cover the daily stats log (ADR-0008): the hook's JSONL
+output, retention, the `claude-lens stats` summary and `--json`, and the
+installer's `--stats` switch. Summaries are compared with files in
+`tests/stats/expected/` (`LENS_UPDATE_EXPECTED=1` rewrites them; read the diff).
+Times come from `CLAUDE_LENS_NOW` with `TZ=UTC` (or a fixed zone).

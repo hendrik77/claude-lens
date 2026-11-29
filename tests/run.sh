@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # claude-lens test runner. Zero dependencies, runs on bash 3.2.
 #
-#   tests/run.sh [--update] [--bash PATH] [--suite unit|installer|cli|golden|all] [FILTER]
+#   tests/run.sh [--update] [--bash PATH] [--suite unit|installer|cli|stats|golden|all] [FILTER]
 #
 #   --update     rewrite expected.* of golden cases from the current output
 #                (cases with an xfail marker are never rewritten)
@@ -176,6 +176,7 @@ printf 'bash under test:    %s (%s)\n' "$UNDER_TEST" "$TEST_BASH"
 case "$SUITE" in unit|all) run_unit unit ;; esac
 case "$SUITE" in installer|all) run_unit installer ;; esac
 case "$SUITE" in cli|all) run_unit cli ;; esac
+case "$SUITE" in stats|all) run_unit stats ;; esac
 case "$SUITE" in golden|all) run_golden ;; esac
 
 printf '\n%d passed, %d failed, %d xfail, %d xpass, %d skipped' \

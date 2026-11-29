@@ -8,6 +8,8 @@
 #   --purge                with --uninstall: also delete statusline.conf and lens/
 #   --claude-dir DIR       install into DIR instead of ~/.claude
 #   --no-hooks             do not install lens-hook.sh or wire hooks
+#   --stats                turn on the daily stats log (creates lens/stats/)
+#   --no-stats             turn it off (logs are kept in lens/stats.off/)
 #   --refresh-interval N   statusLine refreshInterval in seconds (default 5, 0 = none)
 #   --force                replace a status line that is not claude-lens
 #                          (the old one is saved and restored by --uninstall)
@@ -21,13 +23,13 @@
 
 SRC_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 
-DRY=0 UNINSTALL=0 PURGE=0 NO_HOOKS=0 FORCE=0 YES=0
+DRY=0 UNINSTALL=0 PURGE=0 NO_HOOKS=0 FORCE=0 YES=0 STATS=""
 CLAUDE_DIR="" BIN_DIR="" PRESET=""
 REFRESH=5 REFRESH_SET=0
 TMP=""
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 say() { printf '%s\n' "$*"; }
@@ -53,6 +55,8 @@ while [ $# -gt 0 ]; do
     --uninstall) UNINSTALL=1 ;;
     --purge) PURGE=1 ;;
     --no-hooks) NO_HOOKS=1 ;;
+    --stats) STATS=on ;;
+    --no-stats) STATS=off ;;
     --force) FORCE=1 ;;
     -y|--yes) YES=1 ;;
     --claude-dir)
@@ -443,6 +447,32 @@ install_bin_link() {
   ln -s "$target" "$link" || die "cannot create $link"
 }
 
+# Stats switch (ADR-0008): logging is on while lens/stats/ exists. The
+# SessionEnd hook it needs comes from hooks.json, which the settings merge
+# re-applies on every run.
+apply_stats() {
+  local on="$CLAUDE_DIR/lens/stats" off="$CLAUDE_DIR/lens/stats.off"
+  case "$STATS" in
+    on)
+      [ "$NO_HOOKS" -eq 0 ] || warn "--stats has no effect with --no-hooks (the log is written by the hook)"
+      say "${WOULD}turn on stats ($on)"
+      [ "$DRY" -eq 1 ] && return 0
+      if [ -d "$off" ] && [ ! -d "$on" ]; then
+        mv "$off" "$on" || die "cannot create $on"
+      else
+        mkdir -p "$on" || die "cannot create $on"
+      fi ;;
+    off)
+      say "${WOULD}turn off stats (logs kept in $off)"
+      [ "$DRY" -eq 1 ] && return 0
+      if [ -d "$on" ]; then
+        rm -rf "$off"
+        mv "$on" "$off" || die "cannot rename $on"
+      fi ;;
+  esac
+  return 0
+}
+
 do_install() {
   check_settings
   compute_settings
@@ -454,6 +484,7 @@ do_install() {
   [ "$NO_HOOKS" -eq 1 ] || install_script lens-hook.sh
   install_cli
   install_bin_link
+  apply_stats
   if [ ! -e "$CLAUDE_DIR/statusline.conf" ]; then
     say "${WOULD}create starter config $CLAUDE_DIR/statusline.conf"
     if [ "$DRY" -eq 0 ]; then

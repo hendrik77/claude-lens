@@ -1023,6 +1023,17 @@ lens_read_payload() {
         "$LENS_DIR/$SESSION.json" 2>/dev/null)
   fi
   PERM_MODE="${PERMISSION_MODE:-$PERM_MODE}"
+
+  # >>> lens:stats-snapshot
+  # Stats on (directory exists): leave the cost for lens-hook.sh, which never
+  # sees it. Only written when it changed; builtins only, no fork.
+  if [[ -n "$COST_X100" && -d "$LENS_DIR/stats" ]] && _safe_id "$SESSION"; then
+    _snap="$COST_X100 ${DURATION_MS_I:-0} ${LINES_ADDED:-0} ${LINES_REMOVED:-0}"
+    _snap_old=""
+    { read -r _snap_old <"$LENS_DIR/$SESSION.cost"; } 2>/dev/null
+    [[ "$_snap" == "$_snap_old" ]] || { printf '%s\n' "$_snap" >"$LENS_DIR/$SESSION.cost"; } 2>/dev/null
+  fi
+  # <<< lens:stats-snapshot
 }
 
 # 3. Per-project config (T5). Runs after the payload, so it can see

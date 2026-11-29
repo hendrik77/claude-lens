@@ -54,7 +54,7 @@ test_fresh_install() {
   cmp -s "$ROOT/statusline.conf.example" "$D/statusline.conf" || fail "starter config differs"
   assert_eq "bash ~/.claude/statusline-command.sh" "$(jq -r .statusLine.command "$D/settings.json")"
   assert_eq "5" "$(jq -r .statusLine.refreshInterval "$D/settings.json")"
-  assert_eq "8" "$(jq '[.hooks[][].hooks[] | select(.command | contains("lens-hook.sh"))] | length' "$D/settings.json")"
+  assert_eq "10" "$(jq '[.hooks[][].hooks[] | select(.command | contains("lens-hook.sh"))] | length' "$D/settings.json")"
   assert_eq "0" "$(count_backups)" "no backup for a new settings file"
   assert_eq "" "$(find "$D" -name '.*.??????' -o -name '*.tmp' | head -n 1)" "temp files left behind"
 }
@@ -89,7 +89,7 @@ test_user_hooks_in_same_group_are_kept() {
   # an event that only held our entry and is no longer shipped is dropped
   assert_eq "false" "$(jq '.hooks | has("SubagentStop")' "$s")"
   # exactly one lens entry per shipped event
-  assert_eq "8" "$(jq '[.hooks[][].hooks[] | select(.command | contains("lens-hook.sh"))] | length' "$s")"
+  assert_eq "10" "$(jq '[.hooks[][].hooks[] | select(.command | contains("lens-hook.sh"))] | length' "$s")"
   # no empty groups or events
   assert_eq "0" "$(jq '[.hooks[] | select(length == 0)] | length' "$s")"
   assert_eq "0" "$(jq '[.hooks[][] | select((.hooks | length) == 0)] | length' "$s")"
@@ -165,7 +165,7 @@ test_other_statusline_is_respected() {
   assert_contains "$OUT" "warning"
   assert_eq "bash ~/my-status.sh" "$(jq -r .statusLine.command "$D/settings.json")"
   assert_eq "2" "$(jq -r .statusLine.padding "$D/settings.json")"
-  assert_eq "8" "$(jq '[.hooks[][].hooks[]] | length' "$D/settings.json")" "hooks still installed"
+  assert_eq "10" "$(jq '[.hooks[][].hooks[]] | length' "$D/settings.json")" "hooks still installed"
 }
 
 test_force_replaces_statusline_and_uninstall_restores() {
