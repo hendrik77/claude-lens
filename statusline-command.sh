@@ -780,7 +780,7 @@ _day_cost() {
   REPLY=""
   [[ -n "$LENS_TODAY" ]] || return 1
   { read -r d t u _ <"$LENS_DIR/stats/today.sum"; } 2>/dev/null || return 1
-  [[ "$d" == "$LENS_TODAY" && "$t" =~ $_RE_INT15 ]] || return 1
+  [[ "$d" == "$LENS_TODAY" && "$t" =~ ^[0-9]{1,15}$ ]] || return 1
   REPLY=$t
 }
 
@@ -1454,7 +1454,7 @@ lens_read_payload() {
   @sh "RATE_5H_RESET=\(iv(.rate_limits.five_hour.resets_at))",
   @sh "RATE_7D_RESET=\(iv(.rate_limits.seven_day.resets_at))",
   # <<< lens:payload-fields
-  @sh "LENS_TODAY=\((if ($lens_now | test("^[0-9]+$")) then ($lens_now | tonumber) else now end) | floor | strflocaltime("%Y-%m-%d"))",
+  @sh "LENS_TODAY=\(try ((if ($lens_now | test("^[0-9]{1,11}$")) then ($lens_now | tonumber) else now end) | floor | strflocaltime("%Y-%m-%d")) catch "")",
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
 

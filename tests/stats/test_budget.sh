@@ -138,3 +138,20 @@ test_budget_keys_are_not_allowed_in_project_files() {
     grep -q "CONF_SCHEMA+=\$'$k|[a-z:,]*|0\\\\n'" "$ROOT/statusline-command.sh" || fail "$k is not project_ok=0"
   done
 }
+
+test_negative_or_garbled_day_total_falls_back() {
+  _b_setup
+  local t
+  for t in -500 12x 1234567890123456; do
+    printf '2023-11-14 %s 1700000000 a=1\n' "$t" >"$CLAUDE_LENS_DIR/stats/today.sum"
+    assert_eq "~\$1.68" "$(_r 'MODULES=usage
+COST_SCOPE=day')" "total $t"
+  done
+}
+
+test_huge_now_does_not_blank_the_status_line() {
+  _b_setup
+  local out
+  out=$(_r 'MODULES=usage' 99999999999999999999)
+  assert_contains "$out" "1.68"
+}

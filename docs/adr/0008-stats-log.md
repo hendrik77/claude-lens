@@ -79,3 +79,14 @@ call and records activity patterns, so it must be the user's choice.
 - `COST_SCOPE`, `COST_DAILY_BUDGET` and `COST_BUDGET_WARN/CRIT` are
   `project_ok=0`: a repository must not hide a budget warning. Defaults
   (`session`, no budget) leave all output unchanged.
+- `today.sum` is read, changed and replaced without a lock. Two hooks racing
+  can lose one session's update (last writer wins); the next event of that
+  session restores it. The value is display-only.
+- A session resumed on a later day uses its `last_cost` from the state file as
+  the day's baseline, so only the new spend counts. Without a state file (never
+  seen, or removed after a week) the baseline is 0 and the first event of the
+  day counts the session's whole cost.
+- The total must be a plain non-negative integer; anything else makes `usage`
+  fall back to the session cost. A `CLAUDE_LENS_NOW` with more than 11 digits
+  is ignored for the render date (jq aborts on huge times), and a time jq
+  cannot format leaves the date empty, so the fallback applies.
