@@ -19,7 +19,7 @@
 # locale dependent): numbers arrive from jq as integers (*_I, *_X100).
 # shellcheck disable=SC1090,SC2034,SC2153  # conf and payload set variables dynamically; T_* are read indirectly
 
-CLAUDE_LENS_VERSION=1.1.0
+CLAUDE_LENS_VERSION=1.2.0
 
 ESC=$'\033'
 C_RESET="${ESC}[00m"
