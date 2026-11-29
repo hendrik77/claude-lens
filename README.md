@@ -19,9 +19,23 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `context_bar` | `▓▓▓░░░░░ 22%` | `22%` |
 | `cost` | `~$1.68` | `$1.68` |
 | `session_id` | `#d02959` | `#d029` |
+| `session_name` | `verify-statusline-modules` | `verify-statusl…` |
+| `duration` | `⏱ 1h 05m` | `1h05m` |
+| `api_time` | `api 10m 12s` | `api 10m` |
+| `lines` | `+120 -37 lines` | `+120-37` |
+| `version` | `v2.1.332` | `v2.1` |
+| `fast_mode` | `fast` | `⚡` |
+| `output_style` | `style: Explanatory` | `Explanatory` |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` |
 | `badges` | `high-effort · thinking` | `🔥🤔` |
-| `tasks` | `3 tasks` | `3` |
+| `tasks` | `3 tasks` | `3` (hook) |
+| `last_tool` | `Bash(npm test)` | `Bash` (hook) |
+| `waiting` | `⏸ needs permission 12s` | `⏸ perm` (hook) |
+| `compaction` | `2 compactions` | `⟲2` (hook) |
+| `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
+| `permission` | `plan mode` | `plan` (hook) |
+
+Modules marked (hook) need the optional hook from step 5.
 
 See [modules.md](modules.md) for the full reference including compact mode options and JSON field names.
 
@@ -68,6 +82,17 @@ Add to `~/.claude/settings.json`:
   }
 }
 ```
+
+### 5. Optional: hook-fed modules
+
+`last_tool`, `waiting`, `compaction`, `last_turn`, `permission` and `tasks` need data the status line doesn't receive. A small hook records it per session in `~/.claude/lens/`.
+
+```bash
+cp ~/.claude/skills/claude-lens/lens-hook.sh ~/.claude/lens-hook.sh
+chmod +x ~/.claude/lens-hook.sh
+```
+
+Then merge the `hooks` block from [hooks.json](hooks.json) into `~/.claude/settings.json` (SKILL.md has a jq one-liner that keeps your existing hooks) and restart Claude Code. Adding `"refreshInterval": 5` to the `statusLine` block keeps `last_turn` ticking while idle.
 
 ## Customisation
 
