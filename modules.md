@@ -209,10 +209,10 @@ To use both, include both in MODULES: `MODULES="user_host cwd tokens context_bar
 
 | Key | Default | Meaning |
 |---|---|---|
-| `COST_WARN`, `COST_CRIT` | unset | USD, e.g. `1.50`. Set either and `cost` (and the cost part of `usage`) is painted `OK`/`WARN`/`CRIT` instead of `COST`. A cost at or above the value counts (compared in cents). Invalid values (`abc`, `1e3`, `1,5`, negative) are ignored. |
-| `RATE_WARN`, `RATE_CRIT` | `BAR_WARN`, `BAR_CRIT` | Whole percents; at or above the value counts. Invalid values fall back to the bar thresholds. |
+| `COST_WARN`, `COST_CRIT` | unset | USD, e.g. `1.50`. Set either and `cost` (and the cost part of `usage`) is painted `OK`/`WARN`/`CRIT` instead of `COST`. A cost at or above the value counts (compared in cents), so `COST_CRIT=0` is always `CRIT`. Invalid values (`abc`, `1e3`, `1,5`, negative) are ignored. |
+| `RATE_WARN`, `RATE_CRIT` | `BAR_WARN`, `BAR_CRIT` | Whole percents; compared against the rounded percent (`79.5` counts as `80`), at or above the value counts. Invalid values fall back to the bar thresholds. |
 | `RATE_LIMIT_WINDOW` | `seven_day` | `seven_day`, `five_hour`, `both` (5h first, then week, joined by ` · `) or `max` (the higher window; a tie shows the week). Applies to `rate_limit` only. |
-| `RATE_LIMIT_RESET` | `0` | `1` adds a countdown such as `↻2h10m` (`↻3d` from one day up). Hidden when `resets_at` is missing, invalid or not in the future. |
+| `RATE_LIMIT_RESET` | `0` | Accepts `1`, `true`, `yes`, `on` (anything else is off). Adds a countdown such as `↻2h10m` (`↻3d` from one day up). `resets_at` values above 1e11 are read as milliseconds. Hidden when `resets_at` is missing, invalid, not in the future or more than 400 days away. |
 | `RATE_LIMIT_DECIMALS` | `2` | `0`, `1` or `2` decimals (`51%`, `51.0%`, `51.00%`). Other values mean `2`. The `power-user` preset sets `0`. |
 
 Defaults render exactly as v1.1. With `RATE_LIMIT_WINDOW=five_hour` the compact label stays `w` as before; `both` and `max` use `5h` and `w`.

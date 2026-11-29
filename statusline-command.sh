@@ -908,13 +908,18 @@ _rate_windows() {
 }
 
 # _rate_reset -> REPLY: " ↻2h10m" when RATE_LIMIT_RESET=1 and _RATE_RESET lies
-# ahead of now; "" otherwise (past, unset or garbage: never a negative countdown).
+# ahead of now; "" otherwise (past, unset or garbage: never a negative
+# countdown). Epochs above 1e11 are taken as milliseconds; more than 400 days
+# away is treated as bogus and hidden.
 _rate_reset() {
+  local at
   REPLY=""
   (( _U_RESET )) || return 0
   [[ "$_RATE_RESET" =~ $_RE_UINT18 && "$NOW" =~ $_RE_UINT ]] || return 0
-  (( _RATE_RESET > NOW )) || return 0
-  _fmt_dur $(( _RATE_RESET - NOW ))
+  at=$(( 10#$_RATE_RESET ))
+  (( at > 100000000000 )) && at=$(( at / 1000 ))
+  (( at > NOW && at - NOW <= 34560000 )) || return 0
+  _fmt_dur $(( at - NOW ))
   REPLY=" ↻${REPLY}"
 }
 
@@ -940,6 +945,9 @@ _rate_module() {   # MODE
   [[ -z "$_RW" ]] && return 0
   if [[ "$1" == full ]]; then l5=5h l7=week
   else
+    # Compact labels: `w` for the week. The 5h window says `5h`, except with
+    # RATE_LIMIT_WINDOW=five_hour, where v1.1 printed `w` and still does. The
+    # usage module is new and always labels its parts `5h` / `wk`.
     l7=w l5=5h
     [[ "$RATE_LIMIT_WINDOW" == five_hour ]] && l5=w   # v1.1 compact label
   fi

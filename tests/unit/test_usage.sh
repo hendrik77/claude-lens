@@ -261,3 +261,40 @@ MODULES=rate_limit')"
 MODULES=rate_limit
 RATE_LIMIT_DECIMALS=2')"
 }
+
+test_rate_reset_milliseconds_and_far_future() {
+  local p='{"rate_limits":{"seven_day":{"used_percentage":51,"resets_at":1700007800000}}}'
+  assert_eq '▓▓▓░░░ 51.00% week ↻2h10m' "$(_u "$p" 'MODULES=rate_limit
+RATE_LIMIT_RESET=1')"
+  p='{"rate_limits":{"seven_day":{"used_percentage":51,"resets_at":1700000000000}}}'
+  assert_eq '▓▓▓░░░ 51.00% week' "$(_u "$p" 'MODULES=rate_limit
+RATE_LIMIT_RESET=1')"
+  # 400 days (34560000s) still shows, one second more hides
+  p='{"rate_limits":{"seven_day":{"used_percentage":51,"resets_at":1734560000}}}'
+  assert_eq '▓▓▓░░░ 51.00% week ↻400d' "$(_u "$p" 'MODULES=rate_limit
+RATE_LIMIT_RESET=1')"
+  p='{"rate_limits":{"seven_day":{"used_percentage":51,"resets_at":1734560001}}}'
+  assert_eq '▓▓▓░░░ 51.00% week' "$(_u "$p" 'MODULES=rate_limit
+RATE_LIMIT_RESET=1')"
+}
+
+test_rate_reset_truthy_values() {
+  local v
+  for v in 1 true yes on; do
+    assert_eq '▓▓▓░░░ 51.00% week ↻3d' "$(_u "$SUB" "MODULES=rate_limit
+RATE_LIMIT_RESET=$v")" "RATE_LIMIT_RESET=$v"
+  done
+  for v in 0 false no off maybe; do
+    assert_eq '▓▓▓░░░ 51.00% week' "$(_u "$SUB" "MODULES=rate_limit
+RATE_LIMIT_RESET=$v")" "RATE_LIMIT_RESET=$v"
+  done
+}
+
+test_cost_crit_zero_is_always_crit() {
+  local o
+  o=$(_u '{"cost":{"total_cost_usd":0}}' 'COLOR_OK=green
+COLOR_CRIT=red
+COST_CRIT=0
+MODULES=cost' color)
+  assert_eq $'\e[31m~$0.00\e[00m' "$o"
+}
