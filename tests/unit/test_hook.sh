@@ -3,6 +3,7 @@
 
 _hook_setup() {
   H=$(mktemp -d "${TMPDIR:-/tmp}/lens.XXXXXX") || exit 1
+  trap 'rm -rf "$H"' EXIT
   mkdir -p "$H/home"
   export HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" TZ=UTC
   export LENS_REAL_PATH="$PATH"
@@ -22,7 +23,6 @@ test_prompt_then_stop_tracks_turn() {
   _event '{"session_id":"s1","hook_event_name":"UserPromptSubmit"}' 1700000000
   _event '{"session_id":"s1","hook_event_name":"Stop"}' 1700000042
   assert_eq '[1700000000,1700000042,false]' "$(_state '[.turn_started_at,.turn_ended_at,.waiting]')"
-  rm -rf "$H"
 }
 
 test_pre_tool_use_records_tool_and_todos() {
@@ -31,7 +31,6 @@ test_pre_tool_use_records_tool_and_todos() {
   assert_eq '["Bash","npm test"]' "$(_state '[.last_tool,.last_tool_detail]')"
   _event '{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"TodoWrite","tool_input":{"todos":[{"status":"completed"},{"status":"pending"},{"status":"in_progress"}]}}'
   assert_eq '2' "$(_state '.tasks')"
-  rm -rf "$H"
 }
 
 test_permission_request_sets_waiting_and_post_tool_clears_it() {
@@ -40,7 +39,6 @@ test_permission_request_sets_waiting_and_post_tool_clears_it() {
   assert_eq '[true,1700000000]' "$(_state '[.waiting,.waiting_since]')"
   _event '{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Bash"}'
   assert_eq 'false' "$(_state '.waiting')"
-  rm -rf "$H"
 }
 
 test_precompact_counts_and_clear_resets() {
@@ -50,7 +48,6 @@ test_precompact_counts_and_clear_resets() {
   assert_eq '2' "$(_state '.compactions')"
   _event '{"session_id":"s1","hook_event_name":"SessionStart","source":"clear"}'
   assert_eq '0' "$(_state '.compactions')"
-  rm -rf "$H"
 }
 
 test_unsafe_session_id_writes_nothing_and_exits_zero() {
@@ -59,7 +56,6 @@ test_unsafe_session_id_writes_nothing_and_exits_zero() {
   assert_status 0 $?
   [ ! -e "$H/evil.json" ] || fail "state written outside the lens dir"
   [ ! -d "$CLAUDE_LENS_DIR" ] || [ -z "$(ls "$CLAUDE_LENS_DIR")" ] || fail "state file created for unsafe id"
-  rm -rf "$H"
 }
 
 test_malformed_input_exits_zero_silently() {
@@ -68,5 +64,4 @@ test_malformed_input_exits_zero_silently() {
   err=$(_event 'not json at all' 2>&1)
   assert_status 0 $?
   assert_empty "$err" "hook must stay silent"
-  rm -rf "$H"
 }

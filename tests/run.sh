@@ -133,7 +133,8 @@ run_golden() {
       if [ -s "$WORK/err.$mode" ]; then
         details+=("$mode: stderr not empty: $(head -c 200 "$WORK/err.$mode" | tr '\n' ' ')")
       fi
-      if [ "$UPDATE" -eq 1 ] && [ "$xf" -eq 0 ]; then
+      # never record output of a run that failed or was noisy
+      if [ "$UPDATE" -eq 1 ] && [ "$xf" -eq 0 ] && [ "$GOLDEN_RC" -eq 0 ] && [ ! -s "$WORK/err.$mode" ]; then
         cp "$WORK/act.$mode" "$dir/expected.$mode"
         N_UPD=$((N_UPD + 1))
       fi
@@ -179,4 +180,8 @@ printf '\n%d passed, %d failed, %d xfail, %d xpass, %d skipped' \
 [ "$UPDATE" -eq 1 ] && printf ', %d expected files written' "$N_UPD"
 printf '\n'
 [ -n "$FAILED" ] && printf 'failed:%s\n' "$FAILED"
+if [ $((N_PASS + N_FAIL + N_XFAIL + N_XPASS + N_UPD)) -eq 0 ]; then
+  echo 'no tests ran (bad filter?)' >&2
+  exit 1
+fi
 [ $((N_FAIL + N_XPASS)) -eq 0 ]

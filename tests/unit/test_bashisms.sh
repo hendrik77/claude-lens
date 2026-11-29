@@ -43,12 +43,23 @@ test_flags_blocklisted_constructs() {
   _expect_flagged 'install -D a b'
   _expect_flagged '[[ $x =~ ^[0-9]+(;[0-9]+)*$ ]]'
   _expect_flagged '[[ $x =~ ^a|b$ ]]'
+  _expect_flagged 'grep -P "a(?=b)" f'
+  _expect_flagged 'find . -printf "%p"'
+  _expect_flagged 'sort -V list'
+  _expect_flagged 'xargs -r rm'
+  _expect_flagged 'declare -g VAR=1'
+  _expect_flagged 'sed -r s/a+/b/ f'
+  _expect_flagged 'tmp=$(mktemp)'
+  _expect_flagged 'tmp=$(mktemp -d)'
+  _expect_flagged 'x=${HOME/#$HOME/\~}'
+  _expect_flagged 'P=$(cat <<EOF'
 }
 
 test_accepts_safe_equivalents() {
   _scan 'declare -a list=(a b)'    || fail "plain array flagged"
   _scan 're="^[0-9]+(;[0-9]+)*$"; [[ $x =~ $re ]]' || fail "variable regex flagged"
   _scan '[[ $x =~ ^[0-9]+$ ]]'      || fail "simple regex flagged"
+  _scan 'tmp=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' || fail "mktemp with template flagged"
   _scan '# declare -A is mentioned in a comment' || fail "comment flagged"
 }
 

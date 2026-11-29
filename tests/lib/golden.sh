@@ -27,20 +27,24 @@ GOLDEN_LOCALES=""
 
 _golden_norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '-'; }
 
-# golden_locale NAME -> prints the LC_ALL value to use; fails if not installed
+# golden_locale NAME -> sets GOLDEN_LOC to the LC_ALL value to use; returns 1
+# if the locale is not installed. Call it directly (not in $(...)) so the
+# list of installed locales is cached in GOLDEN_LOCALES.
 golden_locale() {
   local want="$1" cand n
-  [ -n "$GOLDEN_LOCALES" ] || GOLDEN_LOCALES=$( { echo C; locale -a 2>/dev/null; } |
-    tr '[:upper:]' '[:lower:]' | tr -d '-')
+  if [ -z "$GOLDEN_LOCALES" ]; then
+    GOLDEN_LOCALES=$( { echo C; locale -a 2>/dev/null; } |
+      tr '[:upper:]' '[:lower:]' | tr -d '-')
+  fi
   case "$want" in
-    C|POSIX) printf 'C'; return 0 ;;
+    C|POSIX) GOLDEN_LOC=C; return 0 ;;
     utf8|"") set -- C.UTF-8 en_US.UTF-8 ;;
     *) set -- "$want" ;;
   esac
   for cand in "$@"; do
     n=$(_golden_norm "$cand")
     if printf '%s\n' "$GOLDEN_LOCALES" | grep -qx "$n"; then
-      printf '%s' "$cand"
+      GOLDEN_LOC=$cand
       return 0
     fi
   done
@@ -53,6 +57,8 @@ golden_build_repo() {
   mkdir -p "$dir" || return 1
   (
     cd "$dir" || exit 1
+    # keep the developer's git config out of the fixture
+    export HOME="$dir" GIT_CONFIG_GLOBAL=/dev/null
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
     export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
     export GIT_AUTHOR_DATE="2023-11-14T22:13:20Z" GIT_COMMITTER_DATE="2023-11-14T22:13:20Z"
@@ -73,7 +79,7 @@ golden_build_repo() {
 
 # golden_encode FILE -> stdout: file plus a newline, ESC written as \e
 golden_encode() {
-  { cat "$1"; printf '\n'; } | sed "s/${GOLDEN_ESC}/\\\\e/g"
+  { cat "$1"; printf '\n'; } | LC_ALL=C sed "s/${GOLDEN_ESC}/\\\\e/g"
 }
 
 # golden_exec CASE_DIR MODE OUTFILE ERRFILE
@@ -102,7 +108,8 @@ golden_exec() {
     done <"$dir/case.env"
   fi
 
-  loc=$(golden_locale "$locale_name") || { rm -rf "$tmp"; return 3; }
+  golden_locale "$locale_name" || { rm -rf "$tmp"; return 3; }
+  loc=$GOLDEN_LOC
 
   [ -d "$dir/home" ] && cp -R "$dir/home/." "$home/"
   [ -n "$gitfx" ] && golden_build_repo "$gitfx" "$tmp/repo"
@@ -113,9 +120,9 @@ golden_exec() {
   else
     payload="$dir/payload.json"
   fi
-  sed -e "s|@HOME@|$home|g" -e "s|@REPO@|$tmp/repo|g" "$payload" >"$tmp/payload"
+  LC_ALL=C sed -e "s|@HOME@|$home|g" -e "s|@REPO@|$tmp/repo|g" "$payload" >"$tmp/payload"
   if [ -f "$dir/conf" ]; then
-    sed -e "s|@HOME@|$home|g" -e "s|@REPO@|$tmp/repo|g" "$dir/conf" >"$home/.claude/statusline.conf"
+    LC_ALL=C sed -e "s|@HOME@|$home|g" -e "s|@REPO@|$tmp/repo|g" "$dir/conf" >"$home/.claude/statusline.conf"
   fi
 
   f=""

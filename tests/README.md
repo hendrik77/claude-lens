@@ -58,6 +58,12 @@ that avoids the bug), add an `xfail` file with the reason, and keep CI green.
 When the bug is fixed the case reports `XPASS` and fails the run: delete the
 marker.
 
+### Cases that characterise odd output
+
+Some goldens (huge numbers, malformed payload, `MODULES=""`, C-locale
+truncation) record what v1.0 does today, not what is ideal. They guard against
+accidental change; a deliberate behaviour change updates them in the same PR.
+
 ## Unit tests
 
 `tests/unit/test_*.sh` define `test_*` functions. Each runs in its own process
