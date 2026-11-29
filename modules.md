@@ -72,6 +72,29 @@ Modules marked **✓ hook** need `lens-hook.sh` wired in (see below) and hide un
 - `percent` (default) — `45%`
 - `bar` — `▓▓░░` (4-char bar, no label)
 
+## Presets
+
+`PRESET=minimal|coder|power-user` (`power_user` also works) picks a ready-made
+setup. An unknown or empty name means no preset. A preset only fills settings
+your config leaves empty or unset, so anything you set yourself wins, and the
+preset wins over the built-in defaults. A `COLOR_<ROLE>` you declare (even as
+`""`) always beats the theme and preset.
+
+| Preset | Settings |
+|---|---|
+| `minimal` | `MODULES="workspace model context_bar"` |
+| `coder` | `MODULES="workspace git model context_bar cost lines last_tool"`, `TOKENS_COMPACT=percent` |
+| `power-user` | `MODULES="workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"`, `SECOND_LINE_BREAK=7` |
+
+Preset contents may change in minor releases; pin `MODULES` if you need a fixed list.
+
+`MODULES_ADD="a b"` appends modules to, and `MODULES_REMOVE="a b"` removes
+modules from, whichever `MODULES` list is in effect (yours, the preset's or the
+default). Removal runs first; a module already in the list is not added twice.
+
+`install.sh --preset NAME` writes `PRESET=NAME` into the starter config (only
+when no config exists yet).
+
 ## Themes and colors
 
 ### THEME

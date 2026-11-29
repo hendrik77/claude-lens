@@ -69,6 +69,9 @@ CONF_SCHEMA+=$'BAR_FILLED|text|1\n'
 CONF_SCHEMA+=$'BAR_EMPTY|text|1\n'
 CONF_SCHEMA+=$'BAR_WARN|int|1\n'
 CONF_SCHEMA+=$'BAR_CRIT|int|1\n'
+CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
+CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
+CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -1029,7 +1032,26 @@ lens_load_project() { :; }
 
 # 4. Presets (T3): fill settings the global config left unset, through _def.
 # >>> lens:preset
-lens_apply_preset() { :; }
+_preset_minimal() {
+  _def MODULES "workspace model context_bar"
+}
+_preset_coder() {
+  _def MODULES "workspace git model context_bar cost lines last_tool"
+  _def TOKENS_COMPACT percent
+}
+_preset_power_user() {
+  _def MODULES "workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"
+  _def SECOND_LINE_BREAK 7
+}
+# PRESET names are case-sensitive; unknown or empty means no preset.
+lens_apply_preset() {
+  case "${PRESET:-}" in
+    minimal)               _preset_minimal ;;
+    coder)                 _preset_coder ;;
+    power-user|power_user) _preset_power_user ;;
+  esac
+  return 0
+}
 # <<< lens:preset
 
 # 5. Defaults for everything still unset, and sanity checks of numbers.
@@ -1052,6 +1074,20 @@ lens_apply_defaults() {
   _def BAR_WARN 50
   _def BAR_CRIT 80
   # <<< lens:defaults
+  # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
+  # or default). Removal first, then additions are appended unless present.
+  if [[ -n "${MODULES_REMOVE:-}" || -n "${MODULES_ADD:-}" ]]; then
+    local _m _r _keep="" _skip
+    for _m in $MODULES; do
+      _skip=0
+      for _r in ${MODULES_REMOVE:-}; do [[ "$_m" == "$_r" ]] && _skip=1; done
+      (( _skip )) || _keep+="${_keep:+ }$_m"
+    done
+    for _m in ${MODULES_ADD:-}; do
+      case " $_keep " in *" $_m "*) ;; *) _keep+="${_keep:+ }$_m" ;; esac
+    done
+    MODULES=$_keep
+  fi
   _int_or MAX_WIDTH 120
   _int_or SECOND_LINE_BREAK 0
   _int_or SESSION_NAME_MAX 16
