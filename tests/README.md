@@ -9,6 +9,7 @@ bash tests/run.sh --suite golden     # or: --suite unit, --suite installer
 TEST_BASH=/bin/bash bash tests/run.sh   # run the script under another bash
 bash tests/run.sh --bash /bin/bash
 bash tests/bashisms.sh               # bash 3.2 / BSD lint (also run in CI)
+bash tests/perf.sh [N] [--assert 2]  # ms per render, v1.0 vs now (CI: informational)
 ```
 
 The runner prints `BASH_VERSION`, one line per test (`ok`, `FAIL`, `xfail`,
@@ -33,7 +34,10 @@ Special `case.env` keys: `COLUMNS` (width, also fed to the `tput` stub),
 `LOCALE` (`utf8` default, `C`, or a name such as `de_DE.UTF-8`; the case is
 skipped if the locale is not installed), `GIT_FIXTURE`
 (`clean|dirty|untracked|detached|branch`, builds a repo at `@REPO@`),
-`FAKE_NOW` (epoch for the `date` stub, default `1700000000`).
+`FAKE_NOW` (epoch for the `date` stub, also passed as `CLAUDE_LENS_NOW`;
+default `1700000000`). The runner also sets `USER=user` and
+`HOSTNAME=host.example`, the values the `whoami`/`hostname` stubs print: the
+script reads those variables first and only forks the commands as a fallback.
 Anything else (`NO_EMOJI=1`, `NO_COLOR=1`, ...) is passed to the script.
 
 Each case runs twice, colour on and `NO_COLOR=1`. It fails if the output
@@ -69,7 +73,11 @@ accidental change; a deliberate behaviour change updates them in the same PR.
 `tests/unit/test_*.sh` define `test_*` functions. Each runs in its own process
 with `tests/lib/assert.sh` loaded (`assert_eq`, `assert_ne`, `assert_contains`,
 `assert_not_contains`, `assert_empty`, `assert_status`, `fail`). `ROOT` and
-`TEST_BASH` are exported. `tests/unit/test_runner.sh` tests the harness itself.
+`TEST_BASH` are exported. `tests/unit/test_runner.sh` tests the harness itself;
+`tests/unit/test_core.sh` covers the core of `statusline-command.sh` (it
+sources the script as a library, runs it with the test hooks
+`CLAUDE_LENS_CONF/WIDTH/NOW/DIR/CACHE`, and checks `_fmt_fixed`, `_def`, the
+two-line split and config overrides).
 
 ## Installer tests
 

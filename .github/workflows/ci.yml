@@ -13,11 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        # Warnings and errors fail the build; style infos in v1.0 runtime
-        # code are tracked separately and fixed in T1.
+        # All severities (info and style included) fail the build.
         run: |
           files=$(git ls-files '*.sh' 'bin/*' 'tests/stubs/*' | sort -u)
-          shellcheck -s bash -S warning $files
+          shellcheck -s bash $files
       - name: bash 3.2 / BSD blocklist
         run: bash tests/bashisms.sh
 
@@ -57,3 +56,22 @@ jobs:
       - name: Run tests
         # The runner itself also runs under the old bash.
         run: /bin/bash tests/run.sh --bash /bin/bash
+
+  perf:
+    # Informational: reports ms per render for v1.0 and the current script.
+    # Never blocks a merge.
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install jq if missing
+        run: command -v jq >/dev/null || { command -v brew >/dev/null && brew install jq || sudo apt-get install -y jq; }
+      - name: Perf comparison with v1.0
+        run: bash tests/perf.sh 50
