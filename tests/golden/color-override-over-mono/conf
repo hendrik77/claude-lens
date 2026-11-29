@@ -1,0 +1,4 @@
+MODULES="user_host workspace tokens"
+THEME=mono
+COLOR_TOKENS="red"
+COLOR_USER_HOST=""

@@ -1,0 +1,3 @@
+MODULES="model last_tool"
+MODEL_FULL=display_name
+LAST_TOOL_MAX=10

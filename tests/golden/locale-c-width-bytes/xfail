@@ -1,0 +1,1 @@
+line width is measured in bytes under LC_ALL=C, so the line compacts too early (roadmap finding 4)

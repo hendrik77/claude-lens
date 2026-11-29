@@ -1,0 +1,1 @@
+non-numeric SECOND_LINE_BREAK makes [[ -gt ]] write an arithmetic error to stderr

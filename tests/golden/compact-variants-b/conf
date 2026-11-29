@@ -1,0 +1,4 @@
+MODULES="user_host cwd model tokens context_bar"
+USER_HOST_COMPACT=user_only
+CWD_COMPACT=tilde
+MODEL_COMPACT=full
