@@ -53,7 +53,7 @@ program would have run on every refresh.
 Changes that only the TTL catches (none of index, HEAD, logs/HEAD,
 FETCH_HEAD moves): edits to tracked files that are not staged, new untracked
 files, `git push` (ahead count), `git branch -u` / upstream changes, changes to
-the remote-tracking refs made without a fetch,.
+the remote-tracking refs made without a fetch.
 Everything that rewrites the index, moves HEAD or the branch ref (commit,
 checkout, add, reset, rebase, merge) or fetches invalidates at once.
 
