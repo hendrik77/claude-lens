@@ -45,7 +45,7 @@ Minimum platform: bash 3.2, BSD or GNU userland, jq 1.6, git 2.11.
 
 - Contributors cannot use bash 4 conveniences, and reviews check the lint
   output.
-- Rounding is half up on integers. A value that is exactly a tie, such as a
-  token count of 2500 (v1.0 awk printed `2k`, ties to even), now rounds up
-  (`3k`).
+- Rounding matches v1.0: jq rounds to nearest with ties to even (`rne`, the
+  same as `printf '%.0f'`), and `_k` does the same for thousands. `_fmt_fixed`
+  itself rounds half up when it has to drop digits from an integer.
 - jq 1.6 is required (macOS 15 ships 1.7); older Macs need `brew install jq`.

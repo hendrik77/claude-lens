@@ -92,6 +92,14 @@ test_exponent_cost_payload_renders() {
   assert_empty "$(cat "$H/err")"
 }
 
+test_ties_round_to_even_like_v1_0() {
+  _core_setup
+  printf '{"session_id":"t","context_window":{"total_input_tokens":2500,"context_window_size":500000},"rate_limits":{"seven_day":{"used_percentage":42.5}},"cost":{"total_cost_usd":0.125}}' >"$H/p.json"
+  PAYLOAD_FILE="$H/p.json"
+  out=$(_lens NO_COLOR=1 MODULES="tokens context_bar rate_limit cost")
+  assert_eq '2k/500k tokens | ░░░░░░░░ 0% | ▓▓▓░░░ 42.50% week | ~$0.12' "$out"
+}
+
 # ── _def ───────────────────────────────────────────────────────────────────
 test_def_sets_only_when_empty_or_unset() {
   _core_setup

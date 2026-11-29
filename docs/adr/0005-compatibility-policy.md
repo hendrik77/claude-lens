@@ -39,8 +39,7 @@ Fixed in the changelog:
   built-in module of that name (in v1.0 the built-in won, because the config
   was sourced before the functions were defined). Two-line mode
   (`SECOND_LINE_BREAK`) counts the modules that rendered, not positions in
-  `MODULES`. Line width is counted in characters in the C locale. Rounding is
-  half up on integers. A non-numeric `SECOND_LINE_BREAK`, `MAX_WIDTH`,
+  `MODULES`. Line width is counted in characters in the C locale. A non-numeric `SECOND_LINE_BREAK`, `MAX_WIDTH`,
   `BAR_WARN` or similar value falls back to its default.
 
 ## Consequences

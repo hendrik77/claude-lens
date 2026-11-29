@@ -509,8 +509,14 @@ _mod_model_compact() {
 }
 
 # ── tokens ─────────────────────────────────────────────────────────────────
-# _k N -> REPLY: thousands, rounded half up
-_k() { if (( $1 < 0 )); then REPLY=0; else REPLY=$(( ($1 + 500) / 1000 )); fi; }
+# _k N -> REPLY: thousands, rounded to nearest with ties to even (as printf %.0f)
+_k() {
+  local q r
+  if (( $1 < 0 )); then REPLY=0; return 0; fi
+  q=$(( $1 / 1000 )); r=$(( $1 % 1000 ))
+  if (( r > 500 || (r == 500 && q % 2 == 1) )); then q=$(( q + 1 )); fi
+  REPLY=$q
+}
 
 _mod_tokens_full() {
   REPLY=""
@@ -816,17 +822,16 @@ _mod_tasks_compact() {
 }
 
 # ── rate_limit ─────────────────────────────────────────────────────────────
-# _rate_pick -> _RATE_X100, _RATE_LABEL for RATE_LIMIT_WINDOW
+# _rate_pick -> _RATE_X100, _RATE_I, _RATE_LABEL for RATE_LIMIT_WINDOW
 _rate_pick() {
   case "$RATE_LIMIT_WINDOW" in
-    five_hour) _RATE_X100=$RATE_5H_X100; _RATE_LABEL=5h ;;
-    *)         _RATE_X100=$RATE_7D_X100; _RATE_LABEL=week ;;
+    five_hour) _RATE_X100=$RATE_5H_X100; _RATE_I=$RATE_5H_I; _RATE_LABEL=5h ;;
+    *)         _RATE_X100=$RATE_7D_X100; _RATE_I=$RATE_7D_I; _RATE_LABEL=week ;;
   esac
 }
 _rate_text() {   # -> REPLY "<bar> <pct>%" and _RATE_LEVEL
-  local pct fmt bar
+  local pct=$_RATE_I fmt bar
   _fmt_fixed "$_RATE_X100" 2; fmt=$REPLY
-  pct=$(( (_RATE_X100 + 50) / 100 ))
   _bar_level "$pct"; _RATE_LEVEL=$REPLY
   _bar_chars "$pct" 6; bar=$REPLY
   REPLY="${bar} ${fmt}%"
@@ -834,14 +839,14 @@ _rate_text() {   # -> REPLY "<bar> <pct>%" and _RATE_LEVEL
 _mod_rate_limit_full() {
   REPLY=""
   _rate_pick
-  [[ -z "$_RATE_X100" ]] && return 0
+  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
   _rate_text
   _paint "$_RATE_LEVEL" "${REPLY} ${_RATE_LABEL}"
 }
 _mod_rate_limit_compact() {
   REPLY=""
   _rate_pick
-  [[ -z "$_RATE_X100" ]] && return 0
+  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
   _rate_text
   _paint "$_RATE_LEVEL" "${REPLY}w"
 }
@@ -931,12 +936,16 @@ lens_read_payload() {
   def n: if type == "number" then . elif type == "string" then (tonumber? // null) else null end;
   def iv(f): (g(f) | n) as $x | if $x == null then "" else
       ($x | if . < 0 then -(-. | floor) else floor end | tostring) end;
-  def x100(f): (g(f) | n) as $x | if $x == null then "" else ($x * 100 + 0.5 | floor | tostring) end;
+  # round to nearest, ties to even: the same as printf "%.0f" (and the v1.0 awk)
+  def rne: floor as $f | (. - $f) as $d
+      | if $d < 0.5 then $f elif $d > 0.5 then $f + 1 elif ($f % 2) == 0 then $f else $f + 1 end;
+  def x100(f): (g(f) | n) as $x | if $x == null then "" else ($x * 100 | rne | tostring) end;
+  def ir(f): (g(f) | n) as $x | if $x == null then "" else ($x | rne | tostring) end;
   (g(.context_window.used_percentage) | n) as $p
   | (g(.context_window.total_input_tokens) | n) as $u
   | (g(.context_window.context_window_size) | n) as $m
-  | (if $p != null then ($p + 0.5 | floor | tostring)
-     elif $u != null and $m != null and $m != 0 then ($u / $m * 100 + 0.5 | floor | tostring)
+  | (if $p != null then ($p | rne | tostring)
+     elif $u != null and $m != null and $m != 0 then ($u / $m * 100 | rne | tostring)
      else "" end) as $cp
   | (
   # >>> lens:payload-fields (append lines; every line ends with a comma)
@@ -970,6 +979,8 @@ lens_read_payload() {
   @sh "API_DURATION_MS_I=\(iv(.cost.total_api_duration_ms))",
   @sh "RATE_7D_X100=\(x100(.rate_limits.seven_day.used_percentage))",
   @sh "RATE_5H_X100=\(x100(.rate_limits.five_hour.used_percentage))",
+  @sh "RATE_7D_I=\(ir(.rate_limits.seven_day.used_percentage))",
+  @sh "RATE_5H_I=\(ir(.rate_limits.five_hour.used_percentage))",
   # <<< lens:payload-fields
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
@@ -977,7 +988,7 @@ lens_read_payload() {
   # Integers only, whatever jq printed (no exponents, no overflow into bash).
   local _v
   for _v in TOKENS_USED_I TOKENS_MAX_I CONTEXT_PCT_I COST_X100 DURATION_MS_I \
-            API_DURATION_MS_I RATE_7D_X100 RATE_5H_X100; do
+            API_DURATION_MS_I RATE_7D_X100 RATE_5H_X100 RATE_7D_I RATE_5H_I; do
     [[ "${!_v}" =~ $_RE_INT15 ]] || printf -v "$_v" '%s' ''
   done
 
