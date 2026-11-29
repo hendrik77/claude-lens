@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        # All severities (info and style included) fail the build.
+        run: |
+          files=$(git ls-files '*.sh' 'bin/*' 'tests/stubs/*' | sort -u)
+          shellcheck -s bash $files
+      - name: bash 3.2 / BSD blocklist
+        run: bash tests/bashisms.sh
+
+  test-bash5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install jq
+        run: command -v jq >/dev/null || sudo apt-get install -y jq
+      - name: Show versions
+        run: |
+          bash --version | head -1
+          jq --version
+          git --version
+      - name: Run tests
+        run: bash tests/run.sh
+
+  test-bash32:
+    runs-on: macos-latest
+    env:
+      TEST_BASH: /bin/bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert bash 3.x
+        run: |
+          "$TEST_BASH" -c '[ "${BASH_VERSINFO[0]}" = 3 ]' || {
+            echo "expected bash 3.x at /bin/bash, got $("$TEST_BASH" --version | head -1)"
+            exit 1
+          }
+      - name: Install jq if missing
+        run: command -v jq >/dev/null || brew install jq
+      - name: Show versions
+        run: |
+          "$TEST_BASH" --version | head -1
+          jq --version
+          git --version
+      - name: Run tests
+        # The runner itself also runs under the old bash.
+        run: /bin/bash tests/run.sh --bash /bin/bash
+
+  perf:
+    # Reports ms per render for v1.0 and the current script and asserts a
+    # 1.5x speed-up (the target is 2x). Non-blocking: continue-on-error.
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install jq if missing
+        run: command -v jq >/dev/null || { command -v brew >/dev/null && brew install jq || sudo apt-get install -y jq; }
+      - name: Perf comparison with v1.0
+        run: bash tests/perf.sh 20 --assert 1.5

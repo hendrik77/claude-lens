@@ -1,0 +1,30 @@
+# label@@extended regex (grep -E); see tests/bashisms.sh
+associative array@@(declare|typeset|local) +-[a-zA-Z]*A
+mapfile / readarray@@(^|[^A-Za-z_])(mapfile|readarray)([^A-Za-z_]|$)
+case conversion ${x,,} ${x^^}@@\$\{[A-Za-z_0-9]+(,,?|\^\^?)[^}]*\}
+[[ -v ]]@@\[\[ +-v 
+namerefs (local -n / declare -n)@@(local|declare|typeset) +-[a-zA-Z]*n 
+|& pipe@@\|&
+&>>@@&>>
+;;& case terminator@@;;&
+${x@Q} transform@@\$\{[^}]*@[QEPAaKk]\}
+EPOCHSECONDS / EPOCHREALTIME@@EPOCH(SECONDS|REALTIME)
+printf %(...)T@@%\([^)]*\)T
+coproc@@(^|[^A-Za-z_])coproc([^A-Za-z_]|$)
+wait -n@@wait +-n
+negative array index@@\[-[0-9]+\]
+stat -c (GNU only)@@stat +-c
+date -d (GNU only)@@date +-d
+sed -i (GNU/BSD differ)@@sed +-i
+readlink -f (GNU only)@@readlink +-f
+install -D (GNU only)@@install +-D
+unquoted =~ regex with ( | or ;@@=~[[:space:]]+[^"'$[:space:]]*[(|;]
+grep -P (PCRE, not on BSD)@@grep +(-[a-zA-Z]*P|--perl)
+find -printf (GNU only)@@find .*-printf
+sort -V (GNU only)@@sort +-[a-zA-Z]*V
+xargs -r (GNU only)@@xargs +(-[a-zA-Z]*r|--no-run-if-empty)
+declare -g (bash 4.2)@@(declare|typeset) +-[a-zA-Z]*g
+sed -r (GNU only; use -E)@@sed +-[a-zA-Z]*r
+mktemp without template@@mktemp( +-[a-zA-Z]+)*[[:space:]]*($|[)|;&])
+pattern substitution with \~ (differs in bash 3.2)@@/\\~
+here-doc inside $( ) (bash 3.2 parse errors)@@\$\([^(].*<<-?[[:space:]]*['"]?[A-Za-z_]

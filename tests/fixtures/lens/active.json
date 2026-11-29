@@ -1,0 +1,1 @@
+{"updated_at":1699999990,"permission_mode":"plan","turn_started_at":1699999900,"turn_ended_at":1699999800,"waiting":false,"last_tool":"Bash","last_tool_detail":"npm test -- --coverage --watchAll=false","last_tool_at":1699999950,"compactions":2,"tasks":3}

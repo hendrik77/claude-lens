@@ -19,12 +19,15 @@ INPUT=$(cat)
 
 IFS=$'\x1f' read -r SESSION EVENT < <(printf '%s' "$INPUT" |
   jq -r '[.session_id // "", .hook_event_name // ""] | join("\u001f")' 2>/dev/null)
-# Only allow plain ids so the session can't steer the file path.
-[[ "$SESSION" =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
+# Only allow plain ids so the session can't steer the file path. The letters
+# are spelled out: [A-Za-z] ranges depend on the locale in some shells.
+[[ -n "$SESSION" && "$SESSION" != *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]* ]] || exit 0
 
 mkdir -p "$LENS_DIR" 2>/dev/null || exit 0
 STATE="$LENS_DIR/$SESSION.json"
-NOW=$(date +%s)
+# CLAUDE_LENS_NOW (epoch seconds) is a test hook; it must be a plain number.
+NOW=${CLAUDE_LENS_NOW:-}
+case "$NOW" in ""|*[!0-9]*) NOW=$(date +%s) ;; esac
 
 # Drop state left behind by sessions untouched for a week.
 if [[ "$EVENT" == "SessionStart" ]]; then

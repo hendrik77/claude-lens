@@ -35,7 +35,7 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
 | `permission` | `plan mode` | `plan` (hook) |
 
-Modules marked (hook) need the optional hook from step 5.
+Modules marked (hook) need the hooks, which the installer sets up.
 
 See [modules.md](modules.md) for the full reference including compact mode options and JSON field names.
 
@@ -43,11 +43,12 @@ See [modules.md](modules.md) for the full reference including compact mode optio
 
 - [Claude Code](https://claude.ai/code) CLI
 - `jq` (`apt install jq` / `brew install jq`)
-- `bash 3+`
+- `bash` 3.2 or newer (macOS `/bin/bash` works)
+- `jq` 1.6 or newer, `git` 2.11 or newer for the `git` module
 
 ## Setup
 
-### 1. Place the skill
+### 1. Get the files
 
 If you use [agentskills](https://agentskills.io), clone directly into your skills directory:
 
@@ -55,22 +56,25 @@ If you use [agentskills](https://agentskills.io), clone directly into your skill
 git clone https://github.com/hendrik77/claude-lens ~/.claude/skills/claude-lens
 ```
 
-### 2. Install the script
+### 2. Run the installer
+
+```bash
+~/.claude/skills/claude-lens/install.sh --dry-run   # show what would change, touch nothing
+~/.claude/skills/claude-lens/install.sh
+```
+
+The installer copies the scripts to `~/.claude/`, creates `~/.claude/statusline.conf` if you have none, and merges the `statusLine` and `hooks` entries into `~/.claude/settings.json`. It only removes hook entries that run `lens-hook.sh`, keeps everything else, backs up `settings.json` (`settings.json.bak-claude-lens-<time>`) when it changes it, and is safe to re-run. A locally edited `statusline-command.sh` is saved as `statusline-command.sh.bak-<time>` before it is overwritten. A status line that is not claude-lens is left alone unless you pass `--force`. Restart Claude Code afterwards.
+
+Options: `--no-hooks` (status line only), `--refresh-interval N` (seconds, default 5; keeps `last_turn` ticking while idle), `--claude-dir DIR`, `--bin-dir DIR` (symlink the `claude-lens` command into `DIR`), `--force`, `-y`. Remove it again with `install.sh --uninstall` (add `--purge` to also delete your config and the `~/.claude/lens/` state). Needs `jq` 1.6 or newer.
+
+The `claude-lens` command lives in `~/.claude/claude-lens/`. The installer does not touch your `PATH` or shell rc files; add that directory to `PATH` yourself, or use `--bin-dir`.
+
+### Manual install (fallback)
 
 ```bash
 cp ~/.claude/skills/claude-lens/statusline-command.sh ~/.claude/statusline-command.sh
-chmod +x ~/.claude/statusline-command.sh
+cp ~/.claude/skills/claude-lens/statusline.conf.example ~/.claude/statusline.conf   # skip if you have one
 ```
-
-### 3. Create your config
-
-```bash
-cp ~/.claude/skills/claude-lens/statusline.conf.example ~/.claude/statusline.conf
-```
-
-Edit `~/.claude/statusline.conf` to enable or reorder modules.
-
-### 4. Wire into Claude Code
 
 Add to `~/.claude/settings.json`:
 
@@ -78,21 +82,13 @@ Add to `~/.claude/settings.json`:
 {
   "statusLine": {
     "type": "command",
-    "command": "bash ~/.claude/statusline-command.sh"
+    "command": "bash ~/.claude/statusline-command.sh",
+    "refreshInterval": 5
   }
 }
 ```
 
-### 5. Optional: hook-fed modules
-
-`last_tool`, `waiting`, `compaction`, `last_turn`, `permission` and `tasks` need data the status line doesn't receive. A small hook records it per session in `~/.claude/lens/`.
-
-```bash
-cp ~/.claude/skills/claude-lens/lens-hook.sh ~/.claude/lens-hook.sh
-chmod +x ~/.claude/lens-hook.sh
-```
-
-Then merge the `hooks` block from [hooks.json](hooks.json) into `~/.claude/settings.json` (SKILL.md has a jq one-liner that keeps your existing hooks) and restart Claude Code. Adding `"refreshInterval": 5` to the `statusLine` block keeps `last_turn` ticking while idle.
+For the hook-fed modules (`last_tool`, `waiting`, `compaction`, `last_turn`, `permission`, `tasks`) also copy `lens-hook.sh` to `~/.claude/` and merge the `hooks` block from [hooks.json](hooks.json) into `settings.json` by hand. The installer does this for you, including keeping your own hooks.
 
 ## Customisation
 
@@ -115,4 +111,14 @@ See [modules.md](modules.md) for all options.
 
 ## Adding a new module
 
-Add a `render_<name>_full()` and `render_<name>_compact()` function to `statusline-command.sh`, then add `<name>` to `MODULES` in your conf. The assembly loop picks it up automatically.
+Define `render_<name>_full()` and `render_<name>_compact()` in `~/.claude/statusline.conf` (not in the script, so upgrades don't overwrite them) and add `<name>` to `MODULES`. A function with a built-in module's name overrides it, and `lens_builtin` returns the built-in text if you only want to wrap it. Names starting with `_` or `lens_` are reserved. See [modules.md](modules.md).
+
+## Development
+
+```bash
+bash tests/run.sh            # all tests (golden, unit, installer)
+bash tests/run.sh --update   # regenerate goldens after an intended change
+bash tests/bashisms.sh       # bash 3.2 / BSD portability lint
+```
+
+CI runs the suite on macOS `/bin/bash` 3.2 and Linux bash 5. Design decisions are in [docs/adr](docs/adr), changes in [CHANGELOG.md](CHANGELOG.md).
