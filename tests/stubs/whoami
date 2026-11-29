@@ -1,0 +1,3 @@
+#!/bin/sh
+# Test stub: fixed user name so output does not depend on the machine.
+echo user
