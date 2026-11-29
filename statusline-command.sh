@@ -35,6 +35,23 @@ eval "$(printf '%s' "$INPUT" | jq -r '
   @sh "WORKSPACE_DIR=\(v(.workspace.project_dir))"
 ' 2>/dev/null)"
 
+# ── hook state ─────────────────────────────────────────────────────────────
+# Written by lens-hook.sh (see hooks.json). Feeds last_tool, waiting,
+# compaction, last_turn, permission and tasks. Missing file = modules hide.
+LENS_DIR="${CLAUDE_LENS_DIR:-$HOME/.claude/lens}"
+NOW=$(date +%s)
+LAST_TOOL="" LAST_TOOL_DETAIL="" WAITING="" WAITING_SINCE="" COMPACTIONS=""
+TURN_STARTED="" TURN_ENDED="" PERM_MODE="" HOOK_TASKS=""
+if [[ "$SESSION" =~ ^[A-Za-z0-9_-]+$ && -s "$LENS_DIR/$SESSION.json" ]]; then
+  IFS=$'\x1f' read -r LAST_TOOL LAST_TOOL_DETAIL WAITING WAITING_SINCE COMPACTIONS \
+    TURN_STARTED TURN_ENDED PERM_MODE HOOK_TASKS < <(
+    jq -r '[.last_tool, .last_tool_detail, .waiting, .waiting_since, .compactions,
+            .turn_started_at, .turn_ended_at, .permission_mode, .tasks]
+           | map(if . == null then "" else tostring end) | join("\u001f")' \
+      "$LENS_DIR/$SESSION.json" 2>/dev/null)
+fi
+PERM_MODE="${PERMISSION_MODE:-$PERM_MODE}"
+
 C_RESET='\033[00m'
 C_USER='\033[01;32m'
 C_CWD='\033[01;34m'
@@ -205,6 +222,118 @@ render_cost_compact() { [[ -z "$COST_USD" ]] && return; printf "\$%.2f" "$COST_U
 render_session_id_full()    { [[ -z "$SESSION" ]] && return; printf "#%s" "${SESSION:0:6}"; }
 render_session_id_compact() { [[ -z "$SESSION" ]] && return; printf "#%s" "${SESSION:0:4}"; }
 
+# ── shared: durations ──────────────────────────────────────────────────────
+# 42s · 7m · 1h05m · 3d
+_fmt_dur() {
+  local t=$1
+  (( t < 0 )) && t=0
+  if   (( t < 60 ));    then printf '%ds' "$t"
+  elif (( t < 3600 ));  then printf '%dm' $(( t / 60 ))
+  elif (( t < 86400 )); then printf '%dh%02dm' $(( t / 3600 )) $(( t % 3600 / 60 ))
+  else                       printf '%dd' $(( t / 86400 ))
+  fi
+}
+
+# ── permission ─────────────────────────────────────────────────────────────
+# .permission_mode from the payload if Claude Code fills it (it is null as of
+# 2.1.332), otherwise as last reported to lens-hook.sh. "default" hides.
+render_permission_full() {
+  case "$PERM_MODE" in
+    ""|default)        return ;;
+    plan)              printf "${C_YELLOW}plan mode${C_RESET}" ;;
+    acceptEdits)       printf "${C_YELLOW}accept edits${C_RESET}" ;;
+    bypassPermissions) printf "${C_RED}bypass perms${C_RESET}" ;;
+    auto)              printf "${C_YELLOW}auto mode${C_RESET}" ;;
+    dontAsk)           printf "${C_YELLOW}don't ask${C_RESET}" ;;
+    *)                 printf "%s" "$PERM_MODE" ;;
+  esac
+}
+render_permission_compact() {
+  case "$PERM_MODE" in
+    ""|default)        return ;;
+    plan)              printf "${C_YELLOW}plan${C_RESET}" ;;
+    acceptEdits)       printf "${C_YELLOW}edits${C_RESET}" ;;
+    bypassPermissions) printf "${C_RED}bypass${C_RESET}" ;;
+    auto)              printf "${C_YELLOW}auto${C_RESET}" ;;
+    dontAsk)           printf "${C_YELLOW}noask${C_RESET}" ;;
+    *)                 printf "%s" "$PERM_MODE" ;;
+  esac
+}
+
+# ── waiting ────────────────────────────────────────────────────────────────
+# Shown while Claude Code is waiting for you to answer a permission prompt.
+# Claude Code hides the status line while its own prompt is on screen, so this
+# mostly shows in a second session's view of the same state, or right after.
+render_waiting_full() {
+  [[ "$WAITING" == "true" ]] || return
+  local age=""
+  [[ "$WAITING_SINCE" =~ ^[0-9]+$ ]] && age=" $(_fmt_dur $(( NOW - WAITING_SINCE )))"
+  printf "${C_RED}⏸ needs permission%s${C_RESET}" "$age"
+}
+render_waiting_compact() {
+  [[ "$WAITING" == "true" ]] || return
+  printf "${C_RED}⏸ perm${C_RESET}"
+}
+
+# ── last_tool ──────────────────────────────────────────────────────────────
+# Most recent tool call, e.g. Bash(npm test) or Read(statusline.conf).
+render_last_tool_full() {
+  [[ -z "$LAST_TOOL" ]] && return
+  local name="$LAST_TOOL" detail="$LAST_TOOL_DETAIL"
+  [[ "$name" == mcp__* ]] && name="${name##*__}"
+  local max="${LAST_TOOL_MAX:-30}"
+  (( ${#detail} > max )) && detail="${detail:0:max-1}…"
+  if [[ -n "$detail" ]]; then printf "%s(%s)" "$name" "$detail"
+  else                        printf "%s" "$name"
+  fi
+}
+render_last_tool_compact() {
+  [[ -z "$LAST_TOOL" ]] && return
+  local name="$LAST_TOOL"
+  [[ "$name" == mcp__* ]] && name="${name##*__}"
+  printf "%s" "$name"
+}
+
+# ── compaction ─────────────────────────────────────────────────────────────
+# How many times this session's context has been compacted. 0 hides.
+render_compaction_full() {
+  [[ "$COMPACTIONS" =~ ^[0-9]+$ ]] && (( COMPACTIONS > 0 )) || return
+  local word="compactions"; (( COMPACTIONS == 1 )) && word="compaction"
+  printf "%d %s" "$COMPACTIONS" "$word"
+}
+render_compaction_compact() {
+  [[ "$COMPACTIONS" =~ ^[0-9]+$ ]] && (( COMPACTIONS > 0 )) || return
+  printf "⟲%d" "$COMPACTIONS"
+}
+
+# ── last_turn ──────────────────────────────────────────────────────────────
+# While Claude works: how long the current turn has run.
+# Between turns: how long since Claude last finished.
+# The status line only redraws on activity (or on statusLine.refreshInterval),
+# so the idle time is as fresh as the last redraw.
+_turn_state() {
+  local s=0 e=0
+  [[ "$TURN_STARTED" =~ ^[0-9]+$ ]] && s=$TURN_STARTED
+  [[ "$TURN_ENDED"   =~ ^[0-9]+$ ]] && e=$TURN_ENDED
+  if   (( s > e )); then printf 'working %d' $(( NOW - s ))
+  elif (( e > 0 )); then printf 'idle %d'    $(( NOW - e ))
+  fi
+}
+render_last_turn_full() {
+  local state secs; read -r state secs <<<"$(_turn_state)"
+  case "$state" in
+    working) printf "turn %s" "$(_fmt_dur "$secs")" ;;
+    idle)    printf "last turn %s ago" "$(_fmt_dur "$secs")" ;;
+  esac
+}
+render_last_turn_compact() {
+  local state secs; read -r state secs <<<"$(_turn_state)"
+  case "$state" in
+    working) printf "▶%s" "$(_fmt_dur "$secs")" ;;
+    idle)    printf "%s ago" "$(_fmt_dur "$secs")" ;;
+  esac
+}
+
 # ── session_name ───────────────────────────────────────────────────────────
 # .session_name is set once the session is named (/rename); hides otherwise
 render_session_name_full() { [[ -z "$SESSION_NAME" ]] && return; printf "%s" "$SESSION_NAME"; }
@@ -279,28 +408,23 @@ render_output_style_compact() {
   printf "%s" "$OUTPUT_STYLE"
 }
 
-# ── permission ─────────────────────────────────────────────────────────────
-# .permission_mode is in the payload but null as of Claude Code 2.1.332 (even in
-# accept-edits mode), so this hides until Claude Code fills it in.
-render_permission_full() {
-  [[ -z "$PERMISSION_MODE" || "$PERMISSION_MODE" == "default" ]] && return
-  printf "%s" "$PERMISSION_MODE"
-}
-render_permission_compact() { render_permission_full; }
 
 # ── tasks ──────────────────────────────────────────────────────────────────
-render_tasks_full() {
+# Open todos, from lens-hook.sh. Falls back to the older ~/.claude/tasks.json
+# written by a standalone TodoWrite hook.
+_task_count() {
+  if [[ -n "$HOOK_TASKS" ]]; then printf '%s' "$HOOK_TASKS"; return; fi
   local f="$HOME/.claude/tasks.json"
-  [[ ! -f "$f" ]] && return
-  local count; count=$(jq -r '.count // empty' "$f" 2>/dev/null)
-  [[ -z "$count" || "$count" == "0" ]] && return
+  [[ -f "$f" ]] && jq -r '.count // empty' "$f" 2>/dev/null
+}
+render_tasks_full() {
+  local count; count=$(_task_count)
+  [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 )) || return
   printf "%d tasks" "$count"
 }
 render_tasks_compact() {
-  local f="$HOME/.claude/tasks.json"
-  [[ ! -f "$f" ]] && return
-  local count; count=$(jq -r '.count // empty' "$f" 2>/dev/null)
-  [[ -z "$count" || "$count" == "0" ]] && return
+  local count; count=$(_task_count)
+  [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 )) || return
   printf "%d" "$count"
 }
 
