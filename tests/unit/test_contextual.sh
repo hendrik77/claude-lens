@@ -244,3 +244,80 @@ test_cache_compact() {
   assert_eq "c 4m" "$(env -i PATH="$PATH" HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" LC_ALL=C \
     NO_COLOR=1 CLAUDE_LENS_NOW=$NOW CLAUDE_LENS_WIDTH=3 "$TEST_BASH" "$ROOT/statusline-command.sh" <"$H/p.json")"
 }
+
+# ── rate_limit with window both / max (T7 windows) ──
+test_rate_limit_show_at_both_and_max() {
+  _c_setup
+  local f='.rate_limits.five_hour.used_percentage=30|.rate_limits.seven_day.used_percentage=60'
+  # both: shown when either window reaches the threshold
+  assert_contains "$(_r 'MODULES="rate_limit"
+RATE_LIMIT_WINDOW=both
+RATE_LIMIT_SHOW_AT=60' "$f")" "60"
+  assert_empty "$(_r 'MODULES="rate_limit"
+RATE_LIMIT_WINDOW=both
+RATE_LIMIT_SHOW_AT=61' "$f")"
+  assert_contains "$(_r 'MODULES="rate_limit"
+RATE_LIMIT_WINDOW=max
+RATE_LIMIT_SHOW_AT=60' "$f")" "60"
+  assert_empty "$(_r 'MODULES="rate_limit"
+RATE_LIMIT_WINDOW=max
+RATE_LIMIT_SHOW_AT=61' "$f")"
+  # a single window ignores the other one
+  assert_empty "$(_r 'MODULES="rate_limit"
+RATE_LIMIT_WINDOW=five_hour
+RATE_LIMIT_SHOW_AT=31' "$f")"
+}
+
+# ── cache expiry: milliseconds and clock skew ──
+test_cache_expires_in_milliseconds() {
+  _c_setup
+  assert_eq "cache 4m" "$(_r 'MODULES="cache"' '.prompt_cache={"warm":true,"expires_at":1700000250000}')"
+}
+test_cache_clock_skew_expired_is_cold_not_negative() {
+  _c_setup
+  assert_eq "cache cold" "$(_r 'MODULES="cache"' '.prompt_cache={"warm":true,"expires_at":1699990000}')"
+  assert_eq "cache 0s" "$(_r 'MODULES="cache"' '.prompt_cache={"warm":true,"expires_at":1700000000}')"
+}
+test_alerts_clock_skew_no_negative() {
+  _c_setup
+  local f='.rate_limits.five_hour.used_percentage=10|.rate_limits.seven_day.used_percentage=10|'
+  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":true,\"expires_at\":1699990000}")"
+  # turn started "in the future": negative age is never alerted
+  assert_empty "$(_r 'MODULES="alerts"' "$f ." '{"turn_started_at":1700009999,"turn_ended_at":0}')"
+}
+
+# ── trust: a project file cannot suppress warnings ──
+_proj() {   # _proj GLOBAL_CONF PROJECT_CONF -> render
+  mkdir -p "$H/proj/.claude"
+  printf '%s\n' "$2" >"$H/proj/.claude/statusline.conf"
+  _r "PROJECT_CONFIG=1
+$1" ".workspace.project_dir=\"$H/proj\"|.context_window.used_percentage=85"
+}
+test_project_cannot_raise_alert_or_show_at() {
+  _c_setup
+  assert_contains "$(_proj 'MODULES="alerts"
+ALERT_RATE=99' 'ALERT_CONTEXT=95')" "ctx 85%"
+  assert_contains "$(_proj 'MODULES="context_bar"' 'CONTEXT_BAR_SHOW_AT=99')" "85%"
+  assert_contains "$(_proj 'MODULES="cost"' 'COST_SHOW_AT=99')" "1.68"
+}
+test_project_cannot_set_cost_rate_thresholds() {
+  _c_setup
+  local out
+  out=$(_proj 'MODULES="cost"
+COST_WARN=1
+COST_CRIT=1.5' 'COST_WARN=100
+COST_CRIT=200')
+  assert_contains "$out" "1.68"
+  # global thresholds still win (CRIT colour would need colour; check parser denial directly)
+  out=$(env -i PATH="$PATH" HOME="$H/home" ROOT="$ROOT" P="$H/proj/.claude/statusline.conf" LC_ALL=C "$TEST_BASH" -c '
+    . "$ROOT/statusline-command.sh"
+    for k in COST_WARN COST_CRIT RATE_WARN RATE_CRIT ALERT_CONTEXT ALERT_COST CONTEXT_BAR_SHOW_AT LAST_TURN_SHOW_AT; do
+      _schema_lookup "$k"; printf "%s=%s " "$k" "$SCHEMA_PROJECT"
+    done' </dev/null)
+  assert_eq "COST_WARN=0 COST_CRIT=0 RATE_WARN=0 RATE_CRIT=0 ALERT_CONTEXT=0 ALERT_COST=0 CONTEXT_BAR_SHOW_AT=0 LAST_TURN_SHOW_AT=0 " "$out"
+}
+test_project_cannot_drop_alerts() {
+  _c_setup
+  assert_contains "$(_proj 'MODULES="user_host alerts"' 'MODULES="user_host"')" "ctx 85%"
+  assert_eq "user@host" "$(_proj 'MODULES="user_host"' 'MODULES="user_host alerts"' | sed 's/ | .*//')"
+}

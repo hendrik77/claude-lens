@@ -26,6 +26,7 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `version` | `v2.1.332` | `v2.1` |
 | `fast_mode` | `fast` | `⚡` |
 | `output_style` | `style: Explanatory` | `Explanatory` |
+| `usage` | `~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%` | `$1.68 · 5h 32% · wk 51%` |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` |
 | `badges` | `high-effort · thinking` | `🔥🤔` |
 | `tasks` | `3 tasks` | `3` (hook) |

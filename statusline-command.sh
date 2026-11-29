@@ -40,8 +40,8 @@ _RE_FAMILY='claude-([a-z]*)-(.*)$'
 # >>> lens:color-roles
 COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
   PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
-  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT"
-COLOR_ROLES+=" CACHE"
+  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT
+  GIT_DIRTY CACHE"
 # <<< lens:color-roles
 
 # Settings table, one "KEY|type|project_ok" line per key. Types: modules,
@@ -61,7 +61,7 @@ CONF_SCHEMA+=$'MODEL_COMPACT|enum:family_version,family,full,display_name|1\n'
 CONF_SCHEMA+=$'SESSION_NAME_MAX|int|1\n'
 CONF_SCHEMA+=$'CONTEXT_BAR_COMPACT|enum:percent,bar|1\n'
 CONF_SCHEMA+=$'TOKENS_COMPACT|enum:numbers,percent|1\n'
-CONF_SCHEMA+=$'RATE_LIMIT_WINDOW|enum:seven_day,five_hour|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_WINDOW|enum:seven_day,five_hour,both,max|1\n'
 CONF_SCHEMA+=$'LAST_TOOL_MAX|int|1\n'
 CONF_SCHEMA+=$'THEME|enum:default,mono,solarized,nerd-font|1\n'
 CONF_SCHEMA+=$'ICONS|enum:none,nerd|1\n'
@@ -70,24 +70,37 @@ CONF_SCHEMA+=$'BAR_FILLED|text|1\n'
 CONF_SCHEMA+=$'BAR_EMPTY|text|1\n'
 CONF_SCHEMA+=$'BAR_WARN|int|0\n'
 CONF_SCHEMA+=$'BAR_CRIT|int|0\n'
+CONF_SCHEMA+=$'COST_WARN|decimal|0\n'
+CONF_SCHEMA+=$'COST_CRIT|decimal|0\n'
+CONF_SCHEMA+=$'RATE_WARN|int|0\n'
+CONF_SCHEMA+=$'RATE_CRIT|int|0\n'
+CONF_SCHEMA+=$'RATE_LIMIT_RESET|bool|1\n'
+CONF_SCHEMA+=$'RATE_LIMIT_DECIMALS|int|1\n'
 CONF_SCHEMA+=$'PRESET|enum:minimal,coder,power-user,power_user|1\n'
 CONF_SCHEMA+=$'MODULES_ADD|modules|1\n'
 CONF_SCHEMA+=$'MODULES_REMOVE|modules|1\n'
-CONF_SCHEMA+=$'CONTEXT_BAR_SHOW_AT|decimal|1\n'
-CONF_SCHEMA+=$'TOKENS_SHOW_AT|decimal|1\n'
-CONF_SCHEMA+=$'RATE_LIMIT_SHOW_AT|decimal|1\n'
-CONF_SCHEMA+=$'COST_SHOW_AT|decimal|1\n'
-CONF_SCHEMA+=$'LAST_TURN_SHOW_AT|int|1\n'
-CONF_SCHEMA+=$'ALERT_CONTEXT|int|1\n'
-CONF_SCHEMA+=$'ALERT_CONTEXT_CRIT|int|1\n'
-CONF_SCHEMA+=$'ALERT_TURN_SECS|int|1\n'
-CONF_SCHEMA+=$'ALERT_TURN_SECS_CRIT|int|1\n'
-CONF_SCHEMA+=$'ALERT_RATE|int|1\n'
-CONF_SCHEMA+=$'ALERT_RATE_CRIT|int|1\n'
-CONF_SCHEMA+=$'ALERT_COST|decimal|1\n'
-CONF_SCHEMA+=$'ALERT_COST_CRIT|decimal|1\n'
-CONF_SCHEMA+=$'ALERT_CACHE_SECS|int|1\n'
-CONF_SCHEMA+=$'ALERT_CACHE_SECS_CRIT|int|1\n'
+CONF_SCHEMA+=$'CONTEXT_BAR_SHOW_AT|decimal|0\n'
+CONF_SCHEMA+=$'TOKENS_SHOW_AT|decimal|0\n'
+CONF_SCHEMA+=$'RATE_LIMIT_SHOW_AT|decimal|0\n'
+CONF_SCHEMA+=$'COST_SHOW_AT|decimal|0\n'
+CONF_SCHEMA+=$'LAST_TURN_SHOW_AT|int|0\n'
+CONF_SCHEMA+=$'ALERT_CONTEXT|int|0\n'
+CONF_SCHEMA+=$'ALERT_CONTEXT_CRIT|int|0\n'
+CONF_SCHEMA+=$'ALERT_TURN_SECS|int|0\n'
+CONF_SCHEMA+=$'ALERT_TURN_SECS_CRIT|int|0\n'
+CONF_SCHEMA+=$'ALERT_RATE|int|0\n'
+CONF_SCHEMA+=$'ALERT_RATE_CRIT|int|0\n'
+CONF_SCHEMA+=$'ALERT_COST|decimal|0\n'
+CONF_SCHEMA+=$'ALERT_COST_CRIT|decimal|0\n'
+CONF_SCHEMA+=$'ALERT_CACHE_SECS|int|0\n'
+CONF_SCHEMA+=$'ALERT_CACHE_SECS_CRIT|int|0\n'
+CONF_SCHEMA+=$'GIT_CACHE_TTL|int|0\n'
+CONF_SCHEMA+=$'GIT_UNTRACKED|bool|1\n'
+CONF_SCHEMA+=$'GIT_AHEAD_BEHIND|bool|1\n'
+CONF_SCHEMA+=$'GIT_DIRTY_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_AHEAD_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_BEHIND_SYMBOL|text|1\n'
+CONF_SCHEMA+=$'GIT_BRANCH_MAX|int|1\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -374,7 +387,7 @@ _theme_default() {
   T_PERMISSION="0;33"; T_WAITING="0;31"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN=""
   T_DURATION=""; T_API_TIME=""; T_LINES_ADDED="0;32"; T_LINES_REMOVED="0;31"
   T_VERSION=""; T_FAST_MODE=""; T_OUTPUT_STYLE=""
-  T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
+  T_CACHE="dim"; T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
 }
 _theme_mono() {
   # No colors; bars use attributes so the warning levels stay visible.
@@ -383,7 +396,7 @@ _theme_mono() {
   T_PERMISSION="bold"; T_WAITING="bold reverse"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN="dim"
   T_DURATION="dim"; T_API_TIME="dim"; T_LINES_ADDED=""; T_LINES_REMOVED=""
   T_VERSION="dim"; T_FAST_MODE="bold"; T_OUTPUT_STYLE=""
-  T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
+  T_CACHE="dim"; T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
 }
 _theme_solarized() {
   # Solarized accents (256-color approximations, readable on dark and light)
@@ -394,7 +407,7 @@ _theme_solarized() {
   T_LAST_TURN="38;5;244"; T_DURATION="38;5;244"; T_API_TIME="38;5;244"
   T_LINES_ADDED="38;5;64"; T_LINES_REMOVED="38;5;160"
   T_VERSION="38;5;244"; T_FAST_MODE="38;5;166"; T_OUTPUT_STYLE="38;5;61"
-  T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
+  T_CACHE="38;5;244"; T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
 }
 _theme_nerd_font() {
   # Default colors plus Nerd Font icons and solid bars (needs a Nerd Font)
@@ -476,19 +489,134 @@ _mod_cwd_compact() {
 }
 
 # ── git ────────────────────────────────────────────────────────────────────
+# One `git status --porcelain=v2 --branch` per refresh, cached for GIT_CACHE_TTL
+# seconds in $LENS_CACHE/git-<hash of CWD> (ADR-0007). A cache hit forks nothing.
 # GIT_OPTIONAL_LOCKS=0 is `git --no-optional-locks` (git 2.15+; older git
 # ignores the variable): a status line must not take the index lock.
-_mod_git_full() {
+# `-c core.fsmonitor=`: a repo's fsmonitor hook must not run from here.
+
+# _git_key STRING -> REPLY: 16 hex digits, two 32-bit rolling hashes in pure
+# bash (no cksum fork). Collisions are caught by the cwd stored in the entry.
+_git_key() {
+  local s=$1 i c o h1=5381 h2=0
+  for (( i = 0; i < ${#s}; i++ )); do
+    c=${s:i:1}
+    printf -v o '%d' "'$c"
+    h1=$(( (h1 * 33 + o) & 0xFFFFFFFF ))
+    h2=$(( (h2 * 131 + o + 7) & 0xFFFFFFFF ))
+  done
+  printf -v REPLY '%08x%08x' "$h1" "$h2"
+}
+
+# _git_refresh -> G_STATE (repo|norepo) G_HEAD G_AHEAD G_BEHIND G_DIRTY G_GITDIR
+_git_refresh() {
+  local out line oid="" head="" no_untracked="" gd
+  G_STATE=norepo G_HEAD="" G_AHEAD=0 G_BEHIND=0 G_DIRTY=0 G_GITDIR="-"
+  [[ "$GIT_UNTRACKED" == 0 ]] && no_untracked=1
+  out=$(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor= -C "$CWD" \
+          status --porcelain=v2 --branch ${no_untracked:+-uno} 2>/dev/null) || return 0
+  G_STATE=repo
+  while IFS= read -r line; do
+    case "$line" in
+      "# branch.oid "*)  oid=${line#"# branch.oid "} ;;
+      "# branch.head "*) head=${line#"# branch.head "} ;;
+      "# branch.ab "*)
+        line=${line#"# branch.ab +"}
+        G_AHEAD=${line%% *}; G_BEHIND=${line#* -} ;;
+      "#"*) ;;
+      *) G_DIRTY=1; break ;;
+    esac
+  done <<<"$out"
+  [[ "$G_AHEAD" =~ $_RE_UINT && "$G_BEHIND" =~ $_RE_UINT ]] || { G_AHEAD=0; G_BEHIND=0; }
+  if [[ "$head" == "(detached)" || -z "$head" ]]; then head=${oid:0:7}; fi
+  [[ -n "$head" && "$head" != "(initial)" ]] || head=HEAD
+  G_HEAD=$head
+  # --git-dir is relative to the -C directory in a top-level checkout. It is
+  # per worktree for linked worktrees; --absolute-git-dir needs git 2.13.
+  if gd=$(git -C "$CWD" rev-parse --git-dir 2>/dev/null) && [[ -n "$gd" ]]; then
+    [[ "$gd" == /* ]] || gd="$CWD/$gd"
+    G_GITDIR=$gd
+  fi
+}
+
+# _git_load: sets G_* from the cache when it is valid, else refreshes (and
+# rewrites the cache). Valid = same cwd and GIT_UNTRACKED, younger than
+# GIT_CACHE_TTL and not older than the git dir's index, HEAD, logs/HEAD or
+# FETCH_HEAD (`-nt` is a builtin; no stat portability issue).
+_git_load() {
+  local file="" ver ep gd u st hd a b d cw tmp
+  if (( GIT_CACHE_TTL > 0 )); then
+    _git_key "$CWD"; file="$LENS_CACHE/git-$REPLY"
+    if [[ -r "$file" ]] && {
+         IFS=' ' read -r ver ep gd
+         IFS=$'\t' read -r u st hd a b d cw
+       } <"$file" 2>/dev/null &&
+       [[ "$ver" == v1 && "$ep" =~ $_RE_UINT && "$cw" == "$CWD" &&
+          "$u" == "$GIT_UNTRACKED" && ( "$st" == repo || "$st" == norepo ) &&
+          "$a" =~ $_RE_UINT && "$b" =~ $_RE_UINT && "$d" =~ $_RE_UINT ]] &&
+       (( NOW >= ep && NOW - ep < GIT_CACHE_TTL )); then
+      if [[ "$gd" == "-" ]] || ! [[ "$gd/index" -nt "$file" || "$gd/HEAD" -nt "$file" ||
+            "$gd/logs/HEAD" -nt "$file" || "$gd/FETCH_HEAD" -nt "$file" ]]; then
+        hd=${hd//[[:cntrl:]]/}   # the cache is untrusted input
+        [[ -n "$hd" ]] || hd=HEAD
+        G_STATE=$st G_HEAD=$hd G_AHEAD=$a G_BEHIND=$b G_DIRTY=$d
+        return 0
+      fi
+    fi
+  fi
+  _git_refresh
+  [[ -n "$file" ]] || return 0
+  # best effort, atomic: an unwritable cache directory just means no cache
+  [[ -d "$LENS_CACHE" ]] || mkdir -p "$LENS_CACHE" 2>/dev/null || return 0
+  # (a cwd containing a newline can never match its entry on read: it simply
+  # never gets a cache hit)
+  tmp=$(mktemp "$LENS_CACHE/.git.XXXXXX" 2>/dev/null) || return 0
+  { printf 'v1 %s %s\n' "$NOW" "$G_GITDIR"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$GIT_UNTRACKED" "$G_STATE" "${G_HEAD:--}" \
+      "$G_AHEAD" "$G_BEHIND" "$G_DIRTY" "$CWD"
+  } 2>/dev/null >"$tmp"
+  mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  return 0
+}
+
+# _git_render compact|full
+_git_render() {
+  local mode=$1 head tail="" ab="" dc plain
   REPLY=""
   [[ -z "$CWD" ]] && return 0
-  local branch dirty
-  branch=$(git -C "$CWD" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
-  IFS= read -r dirty < <(GIT_OPTIONAL_LOCKS=0 git -C "$CWD" status --porcelain 2>/dev/null)
-  [[ -n "$dirty" ]] && branch+="*"
+  _git_load
+  [[ "$G_STATE" == repo ]] || { REPLY=""; return 0; }
+  head=$G_HEAD
+  if [[ "$mode" == compact ]] && (( GIT_BRANCH_MAX > 0 )); then
+    _vlen "$head"
+    if (( REPLY > GIT_BRANCH_MAX )); then
+      _trunc "$head" $(( GIT_BRANCH_MAX - 1 )); head="${REPLY}…"
+    fi
+  fi
+  [[ "$G_DIRTY" == 1 ]] && tail=$GIT_DIRTY_SYMBOL
+  if [[ "$GIT_AHEAD_BEHIND" != 0 ]]; then
+    (( G_AHEAD > 0 )) && ab="${GIT_AHEAD_SYMBOL}${G_AHEAD}"
+    (( G_BEHIND > 0 )) && ab+="${GIT_BEHIND_SYMBOL}${G_BEHIND}"
+    if [[ -n "$ab" ]]; then
+      [[ "$mode" == full ]] && tail+=" "
+      tail+=$ab
+    fi
+  fi
   _icon git
-  _paint GIT "${REPLY}${branch}"
+  # COLOR_GIT_DIRTY falls back to the GIT colour unless declared (even empty)
+  dc=$CLR_GIT
+  declare -p COLOR_GIT_DIRTY >/dev/null 2>&1 && dc=$CLR_GIT_DIRTY
+  if [[ -z "$tail" || "$dc" == "$CLR_GIT" ]]; then
+    _paint GIT "${REPLY}${head}${tail}"
+    return 0
+  fi
+  plain=$REPLY
+  _paint GIT "${plain}${head}"; head=$REPLY
+  if [[ -n "$dc" ]]; then REPLY="${dc}${tail}${C_RESET}"; else REPLY=$tail; fi
+  REPLY="${head}${REPLY}"
 }
-_mod_git_compact() { _mod_git_full; }
+_mod_git_full() { _git_render full; }
+_mod_git_compact() { _git_render compact; }
 
 # ── model ──────────────────────────────────────────────────────────────────
 _mod_model_full() {
@@ -588,19 +716,60 @@ _mod_context_bar_compact() {
 }
 
 # ── cost ───────────────────────────────────────────────────────────────────
-# Uses pre-calculated .cost.total_cost_usd from Claude Code payload
-_mod_cost_full() {
+# Uses pre-calculated .cost.total_cost_usd from Claude Code payload. With
+# COST_WARN / COST_CRIT set (USD) the colour follows OK/WARN/CRIT, else COST.
+
+# _dec_x100 STR -> REPLY: a non-negative decimal ("1.5", ".5", "2") as an
+# integer holding value*100, rounded half up. Pure bash. Status 1 and an empty
+# REPLY for anything else (signs, exponents, commas, more than 12 integer digits).
+_RE_DEC='^([0-9]+\.?[0-9]*|\.[0-9]+)$'
+_dec_x100() {
+  local s=$1 ip fp=""
+  REPLY=""
+  [[ "$s" =~ $_RE_DEC ]] || return 1
+  ip=${s%%.*}
+  [[ "$s" == *.* ]] && fp=${s#*.}
+  [[ -z "$ip" ]] && ip=0
+  (( ${#ip} <= 12 )) || return 1
+  fp="${fp}000"
+  REPLY=$(( 10#$ip * 100 + 10#${fp:0:2} + (10#${fp:2:1} >= 5 ? 1 : 0) ))
+}
+
+# _level_role VALUE WARN CRIT -> REPLY OK|WARN|CRIT; an empty bound is unused.
+_level_role() {
+  REPLY=OK
+  if   [[ -n "$3" ]] && (( $1 >= $3 )); then REPLY=CRIT
+  elif [[ -n "$2" ]] && (( $1 >= $2 )); then REPLY=WARN
+  fi
+}
+
+# _usage_prep: validate the T7 settings once (_U_* hold the clean values).
+_USAGE_READY=0
+_usage_prep() {
+  (( _USAGE_READY )) && return 0
+  _USAGE_READY=1
+  _U_CW="" _U_CC=""
+  if _dec_x100 "$COST_WARN"; then _U_CW=$REPLY; fi
+  if _dec_x100 "$COST_CRIT"; then _U_CC=$REPLY; fi
+  _U_RW=$BAR_WARN _U_RC=$BAR_CRIT
+  [[ "$RATE_WARN" =~ $_RE_UINT18 ]] && _U_RW=$((10#$RATE_WARN))
+  [[ "$RATE_CRIT" =~ $_RE_UINT18 ]] && _U_RC=$((10#$RATE_CRIT))
+  case "$RATE_LIMIT_DECIMALS" in 0|1|2) _U_DEC=$RATE_LIMIT_DECIMALS ;; *) _U_DEC=2 ;; esac
+  case "$RATE_LIMIT_RESET" in 1|true|yes|on) _U_RESET=1 ;; *) _U_RESET=0 ;; esac
+}
+
+# _cost_part PREFIX -> REPLY: "<prefix>$1.68" painted; "" without a cost
+_cost_part() {
+  local role=COST
   REPLY=""
   [[ -z "$COST_X100" ]] && return 0
+  _usage_prep
+  if [[ -n "$_U_CW$_U_CC" ]]; then _level_role "$COST_X100" "$_U_CW" "$_U_CC"; role=$REPLY; fi
   _fmt_fixed "$COST_X100" 2
-  _paint COST "~\$${REPLY}"
+  _paint "$role" "${1}\$${REPLY}"
 }
-_mod_cost_compact() {
-  REPLY=""
-  [[ -z "$COST_X100" ]] && return 0
-  _fmt_fixed "$COST_X100" 2
-  _paint COST "\$${REPLY}"
-}
+_mod_cost_full()    { _cost_part "~"; }
+_mod_cost_compact() { _cost_part ""; }
 
 # ── session_id ─────────────────────────────────────────────────────────────
 _mod_session_id_full()    { REPLY=""; [[ -z "$SESSION" ]] && return 0; _paint SESSION_ID "#${SESSION:0:6}"; }
@@ -842,34 +1011,126 @@ _mod_tasks_compact() {
 }
 
 # ── rate_limit ─────────────────────────────────────────────────────────────
-# _rate_pick -> _RATE_X100, _RATE_I, _RATE_LABEL for RATE_LIMIT_WINDOW
-_rate_pick() {
+# RATE_LIMIT_WINDOW: seven_day (default), five_hour, both (5h then week) or max
+# (whichever is higher). RATE_WARN/RATE_CRIT default to BAR_WARN/BAR_CRIT.
+# RATE_LIMIT_DECIMALS (0-2, default 2) and RATE_LIMIT_RESET=1 (countdown).
+
+# _rate_win 5h|7d -> _RATE_X100, _RATE_I, _RATE_RESET (empty if absent)
+_rate_win() {
+  if [[ "$1" == 5h ]]; then
+    _RATE_X100=$RATE_5H_X100; _RATE_I=$RATE_5H_I; _RATE_RESET=$RATE_5H_RESET
+  else
+    _RATE_X100=$RATE_7D_X100; _RATE_I=$RATE_7D_I; _RATE_RESET=$RATE_7D_RESET
+  fi
+}
+
+# _rate_windows -> _RW: the windows to show, in order ("5h", "7d", "5h 7d" or "")
+_rate_windows() {
+  local have5="" have7=""
+  _RW=""
+  [[ -n "$RATE_5H_X100" && -n "$RATE_5H_I" ]] && have5=1
+  [[ -n "$RATE_7D_X100" && -n "$RATE_7D_I" ]] && have7=1
   case "$RATE_LIMIT_WINDOW" in
-    five_hour) _RATE_X100=$RATE_5H_X100; _RATE_I=$RATE_5H_I; _RATE_LABEL=5h ;;
-    *)         _RATE_X100=$RATE_7D_X100; _RATE_I=$RATE_7D_I; _RATE_LABEL=week ;;
+    five_hour) [[ -n "$have5" ]] && _RW=5h ;;
+    both)      [[ -n "$have5" ]] && _RW=5h
+               [[ -n "$have7" ]] && _RW+="${_RW:+ }7d" ;;
+    max)
+      if   [[ -n "$have5" && -n "$have7" ]]; then
+        if (( RATE_5H_X100 > RATE_7D_X100 )); then _RW=5h; else _RW=7d; fi
+      elif [[ -n "$have5" ]]; then _RW=5h
+      elif [[ -n "$have7" ]]; then _RW=7d
+      fi ;;
+    *)         [[ -n "$have7" ]] && _RW=7d ;;
   esac
+  return 0
 }
-_rate_text() {   # -> REPLY "<bar> <pct>%" and _RATE_LEVEL
-  local pct=$_RATE_I fmt bar
-  _fmt_fixed "$_RATE_X100" 2; fmt=$REPLY
-  _bar_level "$pct"; _RATE_LEVEL=$REPLY
-  _bar_chars "$pct" 6; bar=$REPLY
-  REPLY="${bar} ${fmt}%"
-}
-_mod_rate_limit_full() {
+
+# _rate_reset -> REPLY: " ↻2h10m" when RATE_LIMIT_RESET=1 and _RATE_RESET lies
+# ahead of now; "" otherwise (past, unset or garbage: never a negative
+# countdown). Epochs above 1e11 are taken as milliseconds; more than 400 days
+# away is treated as bogus and hidden.
+_rate_reset() {
+  local at
   REPLY=""
-  _rate_pick
-  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
-  _rate_text
-  _paint "$_RATE_LEVEL" "${REPLY} ${_RATE_LABEL}"
+  (( _U_RESET )) || return 0
+  [[ "$_RATE_RESET" =~ $_RE_UINT18 && "$NOW" =~ $_RE_UINT ]] || return 0
+  at=$(( 10#$_RATE_RESET ))
+  (( at > 100000000000 )) && at=$(( at / 1000 ))
+  (( at > NOW && at - NOW <= 34560000 )) || return 0
+  _fmt_dur $(( at - NOW ))
+  REPLY=" ↻${REPLY}"
 }
-_mod_rate_limit_compact() {
+
+# _rate_part WINDOW MODE LABEL -> REPLY: one painted "<bar> <pct>% <label>"
+# (MODE full) or "<bar> <pct>%<label>" (compact), plus the countdown.
+_rate_part() {
+  local level bar fmt rst
+  _rate_win "$1"
+  _level_role "$_RATE_I" "$_U_RW" "$_U_RC"; level=$REPLY
+  _bar_chars "$_RATE_I" 6; bar=$REPLY
+  _fmt_fixed "$_RATE_X100" "$_U_DEC"; fmt=$REPLY
+  _rate_reset; rst=$REPLY
+  if [[ "$2" == full ]]; then _paint "$level" "${bar} ${fmt}% ${3}${rst}"
+  else                        _paint "$level" "${bar} ${fmt}%${3}${rst}"
+  fi
+}
+
+_rate_module() {   # MODE
+  local w out="" l5 l7
   REPLY=""
-  _rate_pick
-  [[ -z "$_RATE_X100" || -z "$_RATE_I" ]] && return 0
-  _rate_text
-  _paint "$_RATE_LEVEL" "${REPLY}w"
+  _usage_prep
+  _rate_windows
+  [[ -z "$_RW" ]] && return 0
+  if [[ "$1" == full ]]; then l5=5h l7=week
+  else
+    # Compact labels: `w` for the week. The 5h window says `5h`, except with
+    # RATE_LIMIT_WINDOW=five_hour, where v1.1 printed `w` and still does. The
+    # usage module is new and always labels its parts `5h` / `wk`.
+    l7=w l5=5h
+    [[ "$RATE_LIMIT_WINDOW" == five_hour ]] && l5=w   # v1.1 compact label
+  fi
+  for w in $_RW; do
+    if [[ "$w" == 5h ]]; then _rate_part 5h "$1" "$l5"; else _rate_part 7d "$1" "$l7"; fi
+    out+="${out:+ · }${REPLY}"
+  done
+  REPLY=$out
 }
+_mod_rate_limit_full()    { _rate_module full; }
+_mod_rate_limit_compact() { _rate_module compact; }
+
+# ── usage ──────────────────────────────────────────────────────────────────
+# Cost and both rate-limit windows in one module, each part painted by its own
+# level and hidden when absent (API-key users only get the cost).
+#   compact: $1.68 · 5h 32% · wk 51%         (whole percents)
+#   full:    ~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%
+# Full uses RATE_LIMIT_DECIMALS; RATE_LIMIT_WINDOW does not apply (both always
+# show). RATE_LIMIT_RESET=1 appends the countdown to each window.
+_usage_module() {   # MODE
+  local mode=$1 out="" w label level rst pct bar
+  REPLY=""
+  _usage_prep
+  if [[ "$mode" == full ]]; then _cost_part "~"; else _cost_part ""; fi
+  out=$REPLY
+  for w in 5h 7d; do
+    _rate_win "$w"
+    [[ -n "$_RATE_X100" && -n "$_RATE_I" ]] || continue
+    if [[ "$w" == 5h ]]; then label=5h; else label=wk; fi
+    _level_role "$_RATE_I" "$_U_RW" "$_U_RC"; level=$REPLY
+    _rate_reset; rst=$REPLY
+    if [[ "$mode" == full ]]; then
+      _bar_chars "$_RATE_I" 6; bar=$REPLY
+      _fmt_fixed "$_RATE_X100" "$_U_DEC"; pct=$REPLY
+      _paint "$level" "${label} ${bar} ${pct}%${rst}"
+    else
+      _fmt_fixed "$_RATE_X100" 0; pct=$REPLY
+      _paint "$level" "${label} ${pct}%${rst}"
+    fi
+    out+="${out:+ · }${REPLY}"
+  done
+  REPLY=$out
+}
+_mod_usage_full()    { _usage_module full; }
+_mod_usage_compact() { _usage_module compact; }
 
 # ── badges ─────────────────────────────────────────────────────────────────
 _mod_badges_full() {
@@ -923,25 +1184,23 @@ _mod_workspace_compact() {
 # ── contextual visibility (T8) ─────────────────────────────────────────────
 # <MOD>_SHOW_AT hides a module until its metric reaches the threshold (>=).
 # Unset, empty, 0 or not a number = always shown (v1.0 behaviour). Thresholds
-# and metrics are compared as value*100 (so cost works without float math).
+# and metrics are compared as value*100 (_dec_x100, so cost works without float math).
 # _metric_<mod> leaves the metric in REPLY, "" when it has none (the module
 # then decides for itself).
-_RE_DEC='^([0-9]*)(\.([0-9]*))?$'
-# _dec_x100 VALUE -> REPLY: "1.5" -> 150, ".5" -> 50, "2" -> 200 (extra
-# decimals are cut off). Status 1 for anything that is not a plain decimal.
-_dec_x100() {
-  local ip fp
-  REPLY=""
-  [[ "$1" =~ $_RE_DEC ]] || return 1
-  ip=${BASH_REMATCH[1]}; fp=${BASH_REMATCH[3]}
-  [[ -n "$ip$fp" && ${#ip} -le 9 ]] || return 1
-  fp="${fp}00"
-  REPLY=$(( 10#${ip:-0} * 100 + 10#${fp:0:2} ))
-}
 _metric_context_bar() { REPLY=""; [[ -n "$CONTEXT_PCT_I" ]] && REPLY=$(( CONTEXT_PCT_I * 100 )); return 0; }
 _metric_tokens()      { _metric_context_bar; }
 _metric_cost()        { REPLY=$COST_X100; }
-_metric_rate_limit()  { _rate_pick; REPLY=$_RATE_X100; }
+# rate_limit: the highest of the windows RATE_LIMIT_WINDOW selects (both/max: the larger)
+_metric_rate_limit() {
+  local w m=""
+  REPLY=""
+  _rate_windows
+  for w in $_RW; do
+    _rate_win "$w"
+    if [[ -z "$m" ]] || (( _RATE_X100 > m )); then m=$_RATE_X100; fi
+  done
+  REPLY=$m
+}
 # last_turn: seconds of the running turn; 0 between turns, so with a threshold
 # the module shows only while a turn has run for at least N seconds.
 _metric_last_turn() {
@@ -1157,6 +1416,8 @@ lens_read_payload() {
   @sh "PROMPT_CACHE_WARM=\(g(.prompt_cache.warm) | if . == null then "" else tostring end)",
   @sh "PROMPT_CACHE_EXPIRES=\(iv(.prompt_cache.expires_at))",
   @sh "EXCEEDS_200K=\(v(.exceeds_200k_tokens))",
+  @sh "RATE_5H_RESET=\(iv(.rate_limits.five_hour.resets_at))",
+  @sh "RATE_7D_RESET=\(iv(.rate_limits.seven_day.resets_at))",
   # <<< lens:payload-fields
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
@@ -1403,7 +1664,7 @@ lens_load_project() {
 lens_project_protect() {
   [[ -n "$LENS_PROJECT_ON" ]] || return 0
   local m
-  for m in permission waiting; do
+  for m in permission waiting alerts; do
     case " $LENS_BASE_MODULES " in *" $m "*) ;; *) continue ;; esac
     case " $MODULES " in *" $m "*) ;; *) MODULES+=" $m" ;; esac
   done
@@ -1423,6 +1684,7 @@ _preset_coder() {
 _preset_power_user() {
   _def MODULES "workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"
   _def SECOND_LINE_BREAK 7
+  _def RATE_LIMIT_DECIMALS 0
 }
 # PRESET names are case-sensitive; unknown or empty means no preset.
 lens_apply_preset() {
@@ -1450,6 +1712,8 @@ lens_apply_defaults() {
   _def CONTEXT_BAR_COMPACT percent
   _def TOKENS_COMPACT numbers
   _def RATE_LIMIT_WINDOW seven_day
+  _def RATE_LIMIT_DECIMALS 2
+  _def RATE_LIMIT_RESET 0
   _def LAST_TOOL_MAX 30
   _def THEME default
   _def BAR_WARN 50
@@ -1462,6 +1726,11 @@ lens_apply_defaults() {
   _def ALERT_RATE_CRIT 95
   _def ALERT_CACHE_SECS 60
   _def ALERT_CACHE_SECS_CRIT 15
+  _def GIT_UNTRACKED 1
+  _def GIT_AHEAD_BEHIND 1
+  _def GIT_DIRTY_SYMBOL "*"
+  _def GIT_AHEAD_SYMBOL "↑"
+  _def GIT_BEHIND_SYMBOL "↓"
   # <<< lens:defaults
   # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
   # or default). Removal first, then additions are appended unless present.
@@ -1494,7 +1763,11 @@ lens_apply_defaults() {
   _int_or ALERT_CACHE_SECS 60
   _int_or ALERT_CACHE_SECS_CRIT 15
   _int_or LAST_TURN_SHOW_AT 0
+  _int_or GIT_CACHE_TTL 5
+  _int_or GIT_BRANCH_MAX 24
   case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
+  case "$GIT_UNTRACKED" in 0|false|no|off) GIT_UNTRACKED=0 ;; *) GIT_UNTRACKED=1 ;; esac
+  case "$GIT_AHEAD_BEHIND" in 0|false|no|off) GIT_AHEAD_BEHIND=0 ;; *) GIT_AHEAD_BEHIND=1 ;; esac
 }
 
 # 6. Theme: T_* defaults per role, plus icons and bar characters.

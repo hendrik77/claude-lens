@@ -45,7 +45,7 @@ clipboard, title changes), point the script at other files, or hide the
   repaired. Denied whatever the schema says: `PROJECT_CONFIG`,
   `CLAUDE_LENS_*`, `*_DIR`, `*_PATH`, `*_FILE`, `GIT_CACHE_*`, `STATS_*`, and
   `COLOR_PERMISSION`, `COLOR_WAITING`, `COLOR_OK`, `COLOR_WARN`, `COLOR_CRIT`.
-  `BAR_WARN` and `BAR_CRIT` are `project_ok=0` (raising them hides warnings).
+  `BAR_WARN`, `BAR_CRIT`, `COST_WARN`, `COST_CRIT`, `RATE_WARN`, `RATE_CRIT`, every `*_SHOW_AT` and every `ALERT_*` are `project_ok=0` (raising or setting them hides warnings).
   Values are assigned with `printf -v`.
 - **Layering:** built-in < preset < global < project < project-local.
   Implemented by call order: the global config is sourced first and
@@ -67,10 +67,9 @@ clipboard, title changes), point the script at other files, or hide the
 - Existing setups are unchanged (opt-in), and the global config keeps its
   v1.0 semantics (still sourced; moving it to this parser is a v2.0 topic).
 - A repository can still change how the line looks, including removing
-  `permission` or `waiting` through `MODULES`. This is accepted for the
+  `permission` or `waiting` through `MODULES` (`alerts` is protected like them, see `lens_project_protect`). This is accepted for the
   opt-in feature and documented; the alarm colours and bar thresholds are
-  protected. Users who care keep `PROJECT_CONFIG` off, or the v1.3 `alerts`
-  module should be made non-removable by project files.
+  protected. Users who care keep `PROJECT_CONFIG` off.
 - Unsupported project keys are silently ignored (no stderr: the status line
   must stay quiet); `claude-lens preview` can be used to see the result.
 - Accepted risk: the file is checked with `-f` and then opened, so an
