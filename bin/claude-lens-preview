@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# claude-lens preview: render the status line for themes, presets and widths
+# side by side, with sample data. Writes nothing outside a temp directory.
+#
+#   claude-lens preview [--theme NAME|all] [--preset NAME|all] [--config FILE|none]
+#                       [--payload FILE] [--width N[,N...]] [--modules "..."] [--no-color]
+#
+#   --theme      one theme or "all" (default: all, unless --preset is given)
+#   --preset     one preset or "all"; without --theme only presets are shown
+#   --config     config to preview (default: your statusline.conf); "none" = empty
+#   --payload    JSON payload (default: examples/payload.json with cwd set to $PWD)
+#   --width      comma-separated widths (default: 120)
+#   --modules    MODULES to use instead of the config's
+#   --no-color   plain output (NO_COLOR in the environment does the same)
+#
+# Exit status: 0 ok, 1 error, 2 usage. Runs on macOS /bin/bash 3.2.
+
+THEMES="default mono solarized nerd-font"
+PRESETS="minimal coder power-user"
+
+self=$0
+hops=0
+while [ -L "$self" ] && [ "$hops" -lt 40 ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+  hops=$((hops + 1))
+done
+DIR=$(cd "$(dirname "$self")" && pwd) || exit 1
+
+usage() {
+  sed -n '2,/^$/p' "$self" | sed '$d' | sed 's/^# \{0,1\}//'
+}
+die() { printf 'claude-lens preview: %s\n' "$*" >&2; exit 1; }
+usage_error() {
+  printf 'claude-lens preview: %s\n' "$*" >&2
+  printf "Try 'claude-lens preview --help'.\n" >&2
+  exit 2
+}
+
+THEME_OPT="" PRESET_OPT="" CONFIG_OPT="" PAYLOAD_OPT="" WIDTH_OPT="120" MODULES_OPT="" HAVE_MODULES=0
+NOCOLOR=0
+[ -n "${NO_COLOR:-}" ] && NOCOLOR=1
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --theme|--preset|--config|--payload|--width|--modules)
+      [ $# -ge 2 ] || usage_error "$1 needs a value"
+      case "$1" in
+        --theme) THEME_OPT=$2 ;;
+        --preset) PRESET_OPT=$2 ;;
+        --config) CONFIG_OPT=$2 ;;
+        --payload) PAYLOAD_OPT=$2 ;;
+        --width) WIDTH_OPT=$2 ;;
+        --modules) MODULES_OPT=$2; HAVE_MODULES=1 ;;
+      esac
+      shift ;;
+    --no-color) NOCOLOR=1 ;;
+    --list-themes) for t in $THEMES; do printf '%s\n' "$t"; done; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage_error "unknown option: $1" ;;
+  esac
+  shift
+done
+
+in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
+
+if [ -n "$THEME_OPT" ] && [ "$THEME_OPT" != all ] && ! in_list "$THEME_OPT" "$THEMES"; then
+  usage_error "unknown theme '$THEME_OPT' (themes: $THEMES, all)"
+fi
+if [ -n "$PRESET_OPT" ] && [ "$PRESET_OPT" != all ] && ! in_list "$PRESET_OPT" "$PRESETS"; then
+  usage_error "unknown preset '$PRESET_OPT' (presets: $PRESETS, all)"
+fi
+
+WIDTHS=""
+old_ifs=$IFS
+IFS=,
+for w in $WIDTH_OPT; do
+  case "$w" in
+    ''|*[!0-9]*|0|[0-9][0-9][0-9][0-9][0-9]*) IFS=$old_ifs; usage_error "--width needs positive whole numbers separated by commas, got '$WIDTH_OPT'" ;;
+  esac
+  WIDTHS="$WIDTHS $w"
+done
+IFS=$old_ifs
+[ -n "$WIDTHS" ] || usage_error "--width needs at least one number"
+
+# Variant lists. Themes default to all unless only presets were asked for.
+if [ -z "$THEME_OPT" ] && [ -z "$PRESET_OPT" ]; then THEME_OPT=all; fi
+if [ "$THEME_OPT" = all ]; then THEME_LIST=$THEMES; else THEME_LIST=$THEME_OPT; fi
+if [ "$PRESET_OPT" = all ]; then PRESET_LIST=$PRESETS; else PRESET_LIST=$PRESET_OPT; fi
+
+# ── locate the script and the examples ─────────────────────────────────────
+# Repo: bin/../statusline-command.sh. Installed: ~/.claude/claude-lens/../statusline-command.sh.
+SCRIPT=""
+for c in "$DIR/../statusline-command.sh" "${HOME:-}/.claude/statusline-command.sh"; do
+  if [ -f "$c" ]; then SCRIPT=$c; break; fi
+done
+[ -n "$SCRIPT" ] || die "cannot find statusline-command.sh"
+EXAMPLES=""
+for c in "$DIR/../examples" "$DIR/examples" "${HOME:-}/.claude/claude-lens/examples"; do
+  if [ -f "$c/payload.json" ]; then EXAMPLES=$c; break; fi
+done
+
+command -v jq >/dev/null 2>&1 || die "jq is required"
+
+# ── inputs ─────────────────────────────────────────────────────────────────
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/claude-lens-preview.XXXXXX") || die "cannot create a temp directory"
+# shellcheck disable=SC2329  # invoked through the EXIT trap
+cleanup() { rm -rf "$TMP"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+if [ -n "$PAYLOAD_OPT" ]; then
+  [ -r "$PAYLOAD_OPT" ] && [ -f "$PAYLOAD_OPT" ] || die "cannot read payload file: $PAYLOAD_OPT"
+  jq -e 'type == "object"' "$PAYLOAD_OPT" >/dev/null 2>&1 ||
+    die "--payload $PAYLOAD_OPT: not valid JSON (expected an object)"
+  cp "$PAYLOAD_OPT" "$TMP/payload.json" || die "cannot copy the payload"
+  NOW_ENV=${CLAUDE_LENS_NOW:-}
+else
+  [ -n "$EXAMPLES" ] || die "cannot find examples/payload.json"
+  jq --arg d "$PWD" '.cwd = $d | .workspace.current_dir = $d | .workspace.project_dir = $d' \
+    "$EXAMPLES/payload.json" >"$TMP/payload.json" || die "cannot read examples/payload.json"
+  # the sample hook state is timestamped relative to this moment
+  NOW_ENV=${CLAUDE_LENS_NOW:-1700000000}
+  sid=$(jq -r '.session_id // empty' "$TMP/payload.json")
+  mkdir -p "$TMP/lens"
+  case "$sid" in
+    ''|*[!A-Za-z0-9_-]*) ;;
+    *) [ -f "$EXAMPLES/lens-state.json" ] && cp "$EXAMPLES/lens-state.json" "$TMP/lens/$sid.json" ;;
+  esac
+fi
+mkdir -p "$TMP/lens" "$TMP/home"
+
+: >"$TMP/base.conf"
+if [ "$CONFIG_OPT" != none ]; then
+  if [ -n "$CONFIG_OPT" ]; then
+    [ -r "$CONFIG_OPT" ] && [ -f "$CONFIG_OPT" ] || die "cannot read config file: $CONFIG_OPT"
+    cp "$CONFIG_OPT" "$TMP/base.conf" || die "cannot copy the config"
+  elif [ -r "${CLAUDE_LENS_CONF:-${HOME:-}/.claude/statusline.conf}" ]; then
+    cp "${CLAUDE_LENS_CONF:-${HOME:-}/.claude/statusline.conf}" "$TMP/base.conf" || die "cannot copy the config"
+  fi
+fi
+
+# ── render ─────────────────────────────────────────────────────────────────
+# render_variant LABEL THEME PRESET WIDTH
+render_variant() {
+  local label=$1 theme=$2 preset=$3 width=$4 q
+  {
+    # sourced, so a `return` in the user's config cannot skip the overrides
+    printf '. "%s"\n' "$TMP/base.conf"
+    [ -z "$preset" ] || printf 'PRESET=%s\n' "$preset"
+    [ -z "$theme" ] || printf 'THEME=%s\n' "$theme"
+    if [ "$HAVE_MODULES" -eq 1 ]; then
+      q=${MODULES_OPT//\'/\'\\\'\'}
+      printf "MODULES='%s'\\n" "$q"
+    fi
+  } >"$TMP/variant.conf"
+  if [ "$NOCOLOR" -eq 1 ]; then
+    printf '── %s · width %s ──\n' "$label" "$width"
+  else
+    printf '\033[2m── %s · width %s ──\033[0m\n' "$label" "$width"
+  fi
+  (
+    export CLAUDE_LENS_CONF="$TMP/variant.conf" CLAUDE_LENS_WIDTH="$width"
+    # keep the real ~/.claude/tasks.json out; git still reads the real global config
+    if [ -f "${HOME:-/nonexistent}/.gitconfig" ]; then export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"; fi
+    export HOME="$TMP/home"
+    export CLAUDE_LENS_DIR="$TMP/lens" CLAUDE_LENS_CACHE="$TMP/cache"
+    if [ -n "$NOW_ENV" ]; then export CLAUDE_LENS_NOW="$NOW_ENV"; else unset CLAUDE_LENS_NOW; fi
+    if [ "$NOCOLOR" -eq 1 ]; then export NO_COLOR=1; else unset NO_COLOR; fi
+    "${BASH:-bash}" "$SCRIPT" <"$TMP/payload.json"
+  )
+  printf '\n'
+}
+
+first=1
+emit() {
+  [ "$first" -eq 1 ] || printf '\n'
+  first=0
+  render_variant "$@"
+}
+
+for width in $WIDTHS; do
+  if [ -n "$PRESET_OPT" ]; then
+    for preset in $PRESET_LIST; do
+      if [ -n "$THEME_OPT" ]; then
+        for theme in $THEME_LIST; do
+          emit "preset: $preset · theme: $theme" "$theme" "$preset" "$width"
+        done
+      else
+        emit "preset: $preset" "" "$preset" "$width"
+      fi
+    done
+  else
+    for theme in $THEME_LIST; do
+      emit "theme: $theme" "$theme" "" "$width"
+    done
+  fi
+done
+exit 0

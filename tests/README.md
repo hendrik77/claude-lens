@@ -5,7 +5,7 @@ Zero-dependency bash tests. Needs `bash`, `jq` and `git`.
 ```sh
 bash tests/run.sh                    # everything
 bash tests/run.sh git-               # only tests whose name contains "git-"
-bash tests/run.sh --suite golden     # or: --suite unit, --suite installer
+bash tests/run.sh --suite golden     # or: --suite unit, installer, cli
 TEST_BASH=/bin/bash bash tests/run.sh   # run the script under another bash
 bash tests/run.sh --bash /bin/bash
 bash tests/bashisms.sh               # bash 3.2 / BSD lint (also run in CI)
@@ -85,6 +85,14 @@ two-line split and config overrides).
 `assert.sh`) as the unit tests and run as the `installer` suite. They install
 into a temp `--claude-dir` with a temp `HOME`, using settings files from
 `tests/fixtures/settings/`; the real `~/.claude` is never touched.
+
+## CLI tests
+
+`tests/cli/test_*.sh` follow the same convention and run as the `cli` suite.
+`test_preview.sh` covers `bin/claude-lens-preview`; its golden output lives in
+`tests/cli/expected/` (not `tests/golden/`, which is for the status line
+script). `LENS_UPDATE_EXPECTED=1 bash tests/run.sh --suite cli` rewrites those
+files; read the diff afterwards.
 
 ## Bash 3.2 rules for test code
 
