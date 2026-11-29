@@ -109,6 +109,27 @@ NO_EMOJI=1               # text badges (H+T) instead of 🔥🤔
 
 See [modules.md](modules.md) for all options.
 
+## Preview
+
+See how your config looks in every theme and width before you commit to one:
+
+```sh
+claude-lens preview                              # your config, all themes, width 120
+claude-lens preview --theme solarized --width 120,60
+claude-lens preview --preset all --no-color      # minimal, coder, power-user
+claude-lens preview --config none --modules "workspace git model"
+claude-lens preview --payload my-payload.json
+```
+
+Options: `--theme NAME|all`, `--preset NAME|all`, `--config FILE|none`,
+`--payload FILE`, `--width N[,N...]`, `--modules "..."`, `--no-color`
+(`NO_COLOR` works too). Each variant is your config plus a `THEME=`, `PRESET=`
+and `MODULES=` line appended to a temporary copy, so your `COLOR_*` overrides
+still apply. The sample data is `examples/payload.json` with `cwd` set to the
+current directory (git shows real data) and `examples/lens-state.json` for the
+hook modules. Nothing is written outside a temp directory. Exit status: 0 ok,
+1 bad input (config or payload unreadable), 2 usage error.
+
 ## Adding a new module
 
 Define `render_<name>_full()` and `render_<name>_compact()` in `~/.claude/statusline.conf` (not in the script, so upgrades don't overwrite them) and add `<name>` to `MODULES`. A function with a built-in module's name overrides it, and `lens_builtin` returns the built-in text if you only want to wrap it. Names starting with `_` or `lens_` are reserved. See [modules.md](modules.md).

@@ -1,0 +1,23 @@
+\e[2m── theme: default · width 120 ──\e[0m
+\e[01;32muser@host\e[00m | \e[01;34m@PWD@\e[00m | \e[00;33m45k/200k tokens\e[00m
+
+\e[2m── theme: mono · width 120 ──\e[0m
+\e[1muser@host\e[00m\e[2m | \e[00m\e[1m@PWD@\e[00m\e[2m | \e[00m45k/200k tokens
+
+\e[2m── theme: solarized · width 120 ──\e[0m
+\e[38;5;64muser@host\e[00m\e[38;5;240m | \e[00m\e[1;38;5;33m@PWD@\e[00m\e[38;5;240m | \e[00m\e[38;5;136m45k/200k tokens\e[00m
+
+\e[2m── theme: nerd-font · width 120 ──\e[0m
+\e[01;32m user@host\e[00m | \e[01;34m @PWD@\e[00m | \e[00;33m 45k/200k tokens\e[00m
+
+\e[2m── theme: default · width 60 ──\e[0m
+\e[01;32muser@host\e[00m | \e[01;34m@PWD@\e[00m | \e[00;33m45k/200k tokens\e[00m
+
+\e[2m── theme: mono · width 60 ──\e[0m
+\e[1muser@host\e[00m\e[2m | \e[00m\e[1m@PWD@\e[00m\e[2m | \e[00m45k/200k tokens
+
+\e[2m── theme: solarized · width 60 ──\e[0m
+\e[38;5;64muser@host\e[00m\e[38;5;240m | \e[00m\e[1;38;5;33m@PWD@\e[00m\e[38;5;240m | \e[00m\e[38;5;136m45k/200k tokens\e[00m
+
+\e[2m── theme: nerd-font · width 60 ──\e[0m
+\e[01;32m user@host\e[00m | \e[01;34m @PWD@\e[00m | \e[00;33m 45k/200k tokens\e[00m
