@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to claude-lens are documented here.
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/) as defined in
+[ADR 0005](docs/adr/0005-compatibility-policy.md).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-11-29
+
+Foundation release: tests and CI, macOS fixes, a faster renderer and an installer.
+Existing `statusline.conf` files and `settings.json` entries keep working.
+
+### Added
+- `install.sh`: installs or upgrades the status line and hooks and merges `settings.json` per hook entry, so your own hooks survive. It backs up only when something changes and writes atomically. Options: `--dry-run`, `--uninstall [--purge]`, `--claude-dir`, `--no-hooks`, `--refresh-interval`, `--force`, `--bin-dir`, `-y` ([ADR 0009](docs/adr/0009-settings-merge.md)).
+- `claude-lens <command>` dispatcher with `version` and `help`. It is installed to `~/.claude/claude-lens/bin/`, and `--bin-dir` adds a symlink. PATH and shell rc files are never touched.
+- `render_<module>_full` / `render_<module>_compact` functions in `statusline.conf` override built-in modules, and `lens_builtin` reuses a built-in's text. Names starting with `_` or `lens_` are reserved.
+- `CLAUDE_LENS_VERSION`, and test hooks `CLAUDE_LENS_CONF`, `CLAUDE_LENS_WIDTH`, `CLAUDE_LENS_NOW`, `CLAUDE_LENS_CACHE`. `statusline-command.sh` can be sourced as a library without side effects.
+- Test suite (`tests/run.sh`): golden-output tests with colour on and off, plus unit and installer tests. CI runs shellcheck, a bash-3.2/BSD lint and the suite on macOS `/bin/bash` 3.2 and Linux bash 5 ([ADR 0006](docs/adr/0006-zero-dependency-test-harness.md)).
+- ADRs in `docs/adr/`.
+
+### Changed
+- Rendering is about 2 to 5 times faster: awk is gone and far fewer subshells run. `$USER`/`$HOSTNAME` are used before `whoami`/`hostname`.
+- `SECOND_LINE_BREAK` now counts the modules that rendered, not positions in `MODULES`, so a hidden module no longer leaves line 1 nearly empty ([ADR 0010](docs/adr/0010-two-line-split-by-rendered-modules.md)).
+- A non-numeric `SECOND_LINE_BREAK`, `MAX_WIDTH` or `BAR_*` value falls back to its default instead of printing an error.
+- Setup docs (README, SKILL.md) use the installer.
+
+### Fixed
+- macOS bash 3.2: the workspace showed `\~/project` instead of `~/project`.
+- macOS bash 3.2: the colour-spec regex is now portable.
+- Numbers no longer depend on the locale (e.g. `de_DE.UTF-8` printing `1,68` or failing).
+- Exponent numbers from jq (e.g. `2E+3` ms) render correctly.
+- Width and truncation are UTF-8 safe and never cut a character in half. Under `LC_ALL=C` the line no longer compacts too early.
+- `git status` no longer takes the optional index lock.
+
+## [1.0.0] - 2026-11-28
+
+### Added
+- Payload modules: identity, workspace, cwd, model, tokens, context bar, cost, rate limit, session, duration, API time, lines, version, fast mode, output style, badges.
+- Hook-fed modules via `lens-hook.sh`: tasks, last tool, last turn, waiting, compaction, permission.
+- Themes (`default`, `mono`, `solarized`, `nerd-font`), `COLOR_<ROLE>` overrides, bar settings, `NO_COLOR`, `NO_EMOJI`, `ICONS=nerd`.
+
+[Unreleased]: https://github.com/hendrik77/claude-lens/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/hendrik77/claude-lens/compare/v1.0...v1.1.0
+[1.0.0]: https://github.com/hendrik77/claude-lens/releases/tag/v1.0

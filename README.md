@@ -35,7 +35,7 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
 | `permission` | `plan mode` | `plan` (hook) |
 
-Modules marked (hook) need the optional hook from step 5.
+Modules marked (hook) need the hooks, which the installer sets up.
 
 See [modules.md](modules.md) for the full reference including compact mode options and JSON field names.
 
@@ -43,7 +43,8 @@ See [modules.md](modules.md) for the full reference including compact mode optio
 
 - [Claude Code](https://claude.ai/code) CLI
 - `jq` (`apt install jq` / `brew install jq`)
-- `bash 3+`
+- `bash` 3.2 or newer (macOS `/bin/bash` works)
+- `jq` 1.6 or newer, `git` 2.11 or newer for the `git` module
 
 ## Setup
 
@@ -110,4 +111,14 @@ See [modules.md](modules.md) for all options.
 
 ## Adding a new module
 
-Add a `render_<name>_full()` and `render_<name>_compact()` function to `statusline-command.sh`, then add `<name>` to `MODULES` in your conf. The assembly loop picks it up automatically.
+Define `render_<name>_full()` and `render_<name>_compact()` in `~/.claude/statusline.conf` (not in the script, so upgrades don't overwrite them) and add `<name>` to `MODULES`. A function with a built-in module's name overrides it, and `lens_builtin` returns the built-in text if you only want to wrap it. Names starting with `_` or `lens_` are reserved. See [modules.md](modules.md).
+
+## Development
+
+```bash
+bash tests/run.sh            # all tests (golden, unit, installer)
+bash tests/run.sh --update   # regenerate goldens after an intended change
+bash tests/bashisms.sh       # bash 3.2 / BSD portability lint
+```
+
+CI runs the suite on macOS `/bin/bash` 3.2 and Linux bash 5. Design decisions are in [docs/adr](docs/adr), changes in [CHANGELOG.md](CHANGELOG.md).
