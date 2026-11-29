@@ -1,6 +1,6 @@
 # claude-lens: plan for v1.1 to v1.4
 
-> Status: **draft, waiting for answers to the open questions (section 7)**. Written by the planning pass; reviewed below.
+> Status: **approved 2026-11-29.** All six open questions in section 7 were answered with the recommended option.
 
 ## Review notes (lead)
 
