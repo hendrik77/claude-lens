@@ -98,6 +98,19 @@ Then merge the `hooks` block from [hooks.json](hooks.json) into `~/.claude/setti
 
 Edit `~/.claude/statusline.conf`. The `MODULES` line controls which modules appear and in what order. Any module that can't find its data hides silently.
 
+### Themes and colors
+
+```bash
+THEME=solarized          # default | mono | solarized | nerd-font
+COLOR_GIT="bold magenta" # per-module override: names, attributes, #hex or raw SGR
+BAR_FILLED="█"           # bar characters
+BAR_WARN=60              # bar turns yellow at 60% ...
+BAR_CRIT=90              # ... and red at 90%
+NO_EMOJI=1               # text badges (H+T) instead of 🔥🤔
+```
+
+`NO_COLOR=1` turns all color off. See [modules.md](modules.md#themes-and-colors) for every option.
+
 See [modules.md](modules.md) for all options.
 
 ## Adding a new module

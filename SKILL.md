@@ -74,7 +74,7 @@ If the user previously had the old standalone `TodoWrite` hook writing `~/.claud
 
 ## Customisation
 
-See `modules.md` in this directory for the full module reference, JSON field names, full/compact output examples, and what the hook records.
+See `modules.md` in this directory for the full module reference, JSON field names, full/compact output examples, themes and color settings (`THEME=`, `COLOR_<MODULE>=`, bar characters and thresholds, `NO_EMOJI`), and what the hook records.
 
 ## Common Mistakes
 

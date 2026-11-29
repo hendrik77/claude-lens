@@ -72,12 +72,61 @@ Modules marked **✓ hook** need `lens-hook.sh` wired in (see below) and hide un
 - `percent` (default) — `45%`
 - `bar` — `▓▓░░` (4-char bar, no label)
 
-## context_bar Color Scheme
+## Themes and colors
 
-- Green: < 50% context used
-- Yellow: 50–80%
-- Red: > 80%
+### THEME
 
+| Theme | Look |
+|---|---|
+| `default` | Green user@host, blue path, yellow tokens, green/yellow/red bars (the original look) |
+| `mono` | No color. Bold path and user, dim separators and session id; bars go **bold** at WARN and **bold reverse** at CRIT |
+| `solarized` | Solarized accent colors on every module (256-color) |
+| `nerd-font` | Default colors plus Nerd Font icons on modules, solid `█` bars and glyph badges. Needs a [Nerd Font](https://www.nerdfonts.com) in your terminal |
+
+An unknown theme name falls back to `default`.
+
+### Per-module color overrides
+
+Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
+
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+
+A color spec is space-separated words, combined in order:
+
+| Word | Example |
+|---|---|
+| color name | `red`, `green`, `blue`, `cyan`, `magenta`, `yellow`, `white`, `black`, `gray` |
+| bright color | `bright_red`, `bright_blue`, … |
+| background | `on_red`, `on_blue`, … |
+| attribute | `bold`, `dim`, `italic`, `underline`, `reverse` |
+| hex (truecolor) | `#268bd2` |
+| raw SGR | `01;32`, `38;5;136` |
+| no color | `none` or an empty string |
+
+```bash
+COLOR_GIT="bold magenta"
+COLOR_COST="#d33682"
+COLOR_CRIT="bold reverse red"
+COLOR_USER_HOST=""          # plain text
+```
+
+Setting `NO_COLOR` (see [no-color.org](https://no-color.org)) in the environment or the conf turns off all color.
+
+### Bars and thresholds
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BAR_FILLED` | `▓` (`█` in nerd-font) | Character for the used part |
+| `BAR_EMPTY` | `░` | Character for the free part |
+| `BAR_WARN` | `50` | From this % the bar uses the `WARN` color |
+| `BAR_CRIT` | `80` | From this % the bar uses the `CRIT` color |
+
+Below `BAR_WARN` the bar uses `OK`. Applies to `context_bar` and `rate_limit`.
+
+### Icons and emoji
+
+- `ICONS=nerd` adds Nerd Font icons before `user_host`, `workspace`/`cwd`, `git`, `model`, `tokens` and `tasks`, and swaps the emoji in `badges`, `waiting`, `duration` and `fast_mode` for Nerd Font glyphs. The `nerd-font` theme turns it on; set `ICONS=none` to keep the theme's colors without icons.
+- `NO_EMOJI=1` makes compact badges plain text: `H` (high effort), `M` (medium), `T` (thinking), joined like `H+T`. It also replaces `⏸` in `waiting` with `!`, drops `⏱` from `duration`, and shows `fast_mode` compact as `F`. Useful when your terminal renders emoji badly, and it keeps the width calculation exact.
 
 ## Hook-fed modules
 
@@ -138,7 +187,7 @@ Controls which rate limit window the `rate_limit` module displays:
 - `seven_day` (default) — weekly quota usage; resets weekly
 - `five_hour` — 5-hour rolling window; useful when you're actively burning quota
 
-Color follows the same green/yellow/red thresholds as `context_bar` (< 50% / 50–80% / > 80%).
+Color follows the same `OK`/`WARN`/`CRIT` thresholds as `context_bar` (`BAR_WARN`, `BAR_CRIT`; default < 50% / 50–80% / ≥ 80%).
 
 ## badges module
 
@@ -151,7 +200,9 @@ Shows active mode indicators. Hides entirely when effort is `low` (or absent) an
 | medium effort + thinking | `med-effort · thinking` | `◈🤔` |
 | thinking only | `thinking` | `🤔` |
 
-Note: emoji in compact mode are 2 display columns wide but counted as fewer bytes by bash's `${#string}`. Width detection may slightly underestimate line length when badges are in compact mode.
+With `NO_EMOJI=1` the compact column reads `H+T`, `H`, `M+T`, `T`. With `ICONS=nerd` it uses Nerd Font fire and lightbulb glyphs.
+
+Note: emoji in compact mode are 2 display columns wide but counted as fewer bytes by bash's `${#string}`. Width detection may slightly underestimate line length when badges are in compact mode. Set `NO_EMOJI=1` to avoid this.
 
 ## workspace vs cwd
 

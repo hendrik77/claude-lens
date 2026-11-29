@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090,SC2034  # conf is dynamic; T_* theme vars are read indirectly
 source ~/.claude/statusline.conf 2>/dev/null
 
 MODULES="${MODULES:-user_host workspace tokens}"
@@ -52,38 +52,174 @@ if [[ "$SESSION" =~ ^[A-Za-z0-9_-]+$ && -s "$LENS_DIR/$SESSION.json" ]]; then
 fi
 PERM_MODE="${PERMISSION_MODE:-$PERM_MODE}"
 
-C_RESET='\033[00m'
-C_USER='\033[01;32m'
-C_CWD='\033[01;34m'
-C_TOKEN='\033[00;33m'
-C_GREEN='\033[0;32m'
-C_YELLOW='\033[0;33m'
-C_RED='\033[0;31m'
+# ── theme & colors ─────────────────────────────────────────────────────────
+# Color specs are space-separated words: a color name (red, bright_blue,
+# on_black), an attribute (bold, dim, italic, underline, reverse), a hex
+# color (#268bd2), a raw SGR code (01;32 or 38;5;136), or "none".
+# Roles: one per colored module, plus SEPARATOR and the OK/WARN/CRIT levels
+# used by context_bar and rate_limit.
+COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
+  PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
+  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT"
+
+_theme_default() {
+  T_USER_HOST="01;32"; T_WORKSPACE="01;34"; T_CWD="01;34"; T_TOKENS="00;33"
+  T_GIT=""; T_MODEL=""; T_COST=""; T_SESSION_ID=""; T_SESSION_NAME=""; T_TASKS=""; T_BADGES=""
+  T_PERMISSION="0;33"; T_WAITING="0;31"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN=""
+  T_DURATION=""; T_API_TIME=""; T_LINES_ADDED="0;32"; T_LINES_REMOVED="0;31"
+  T_VERSION=""; T_FAST_MODE=""; T_OUTPUT_STYLE=""
+  T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
+}
+_theme_mono() {
+  # No colors; bars use attributes so the warning levels stay visible.
+  T_USER_HOST="bold"; T_WORKSPACE="bold"; T_CWD="bold"; T_TOKENS=""
+  T_GIT=""; T_MODEL=""; T_COST=""; T_SESSION_ID="dim"; T_SESSION_NAME=""; T_TASKS=""; T_BADGES=""
+  T_PERMISSION="bold"; T_WAITING="bold reverse"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN="dim"
+  T_DURATION="dim"; T_API_TIME="dim"; T_LINES_ADDED=""; T_LINES_REMOVED=""
+  T_VERSION="dim"; T_FAST_MODE="bold"; T_OUTPUT_STYLE=""
+  T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
+}
+_theme_solarized() {
+  # Solarized accents (256-color approximations, readable on dark and light)
+  T_USER_HOST="38;5;64"; T_WORKSPACE="1;38;5;33"; T_CWD="1;38;5;33"
+  T_GIT="38;5;61"; T_MODEL="38;5;37"; T_TOKENS="38;5;136"; T_COST="38;5;125"
+  T_SESSION_ID="38;5;244"; T_SESSION_NAME="38;5;37"; T_TASKS="38;5;166"; T_BADGES="38;5;166"
+  T_PERMISSION="38;5;136"; T_WAITING="38;5;160"; T_LAST_TOOL="38;5;61"; T_COMPACTION="38;5;166"
+  T_LAST_TURN="38;5;244"; T_DURATION="38;5;244"; T_API_TIME="38;5;244"
+  T_LINES_ADDED="38;5;64"; T_LINES_REMOVED="38;5;160"
+  T_VERSION="38;5;244"; T_FAST_MODE="38;5;166"; T_OUTPUT_STYLE="38;5;61"
+  T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
+}
+_theme_nerd_font() {
+  # Default colors plus Nerd Font icons and solid bars (needs a Nerd Font)
+  _theme_default
+  T_GIT="0;35"; T_MODEL="0;36"
+  T_ICONS=nerd; T_BAR_FILLED="█"; T_BAR_EMPTY="░"
+}
+
+T_ICONS=none; T_BAR_FILLED="▓"; T_BAR_EMPTY="░"
+case "${THEME:-default}" in
+  mono)                  _theme_mono ;;
+  solarized)             _theme_solarized ;;
+  nerd-font|nerd_font)   _theme_nerd_font ;;
+  *)                     _theme_default ;;
+esac
 
 ESC=$(printf '\033')
+C_RESET="${ESC}[00m"
+
+# Turn a color spec into an escape sequence; result in REPLY ("" for none).
+_sgr() {
+  local word codes="" c
+  REPLY=""
+  for word in ${1//,/ }; do
+    c=""
+    case "$word" in
+      none|plain|default) ;;
+      bold) c=1 ;; dim) c=2 ;; italic) c=3 ;; underline) c=4 ;; reverse) c=7 ;;
+      black) c=30 ;; red) c=31 ;; green) c=32 ;; yellow) c=33 ;;
+      blue) c=34 ;; magenta) c=35 ;; cyan) c=36 ;; white) c=37 ;;
+      bright_black|gray|grey) c=90 ;; bright_red) c=91 ;; bright_green) c=92 ;;
+      bright_yellow) c=93 ;; bright_blue) c=94 ;; bright_magenta) c=95 ;;
+      bright_cyan) c=96 ;; bright_white) c=97 ;;
+      on_black) c=40 ;; on_red) c=41 ;; on_green) c=42 ;; on_yellow) c=43 ;;
+      on_blue) c=44 ;; on_magenta) c=45 ;; on_cyan) c=46 ;; on_white) c=47 ;;
+      \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+        c="38;2;$((16#${word:1:2}));$((16#${word:3:2}));$((16#${word:5:2}))" ;;
+      *) [[ "$word" =~ ^[0-9]+(;[0-9]+)*$ ]] && c="$word" ;;
+    esac
+    [[ -n "$c" ]] && codes+="${codes:+;}$c"
+  done
+  [[ -n "$codes" ]] && REPLY="${ESC}[${codes}m"
+}
+
+# CLR_<ROLE> = COLOR_<ROLE> from the conf if set (even to ""), else theme default.
+# NO_COLOR (https://no-color.org) disables all color.
+for _role in $COLOR_ROLES; do
+  _ovr="COLOR_${_role}"; _thm="T_${_role}"
+  if [[ -n "${NO_COLOR:-}" ]]; then REPLY=""
+  elif declare -p "$_ovr" >/dev/null 2>&1; then _sgr "${!_ovr}"
+  else _sgr "${!_thm}"
+  fi
+  printf -v "CLR_${_role}" '%s' "$REPLY"
+done
+unset _role _ovr _thm
+
+ICONS="${ICONS:-$T_ICONS}"
+BAR_FILLED="${BAR_FILLED:-$T_BAR_FILLED}"
+BAR_EMPTY="${BAR_EMPTY:-$T_BAR_EMPTY}"
+BAR_WARN="${BAR_WARN:-50}"
+BAR_CRIT="${BAR_CRIT:-80}"
+[[ "$BAR_WARN" =~ ^[0-9]+$ ]] || BAR_WARN=50
+[[ "$BAR_CRIT" =~ ^[0-9]+$ ]] || BAR_CRIT=80
+case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
+
+# paint ROLE TEXT — print TEXT in the role's color (plain if the role has none)
+paint() {
+  local v="CLR_$1"
+  if [[ -n "${!v}" ]]; then printf '%s%s%s' "${!v}" "$2" "$C_RESET"
+  else printf '%s' "$2"
+  fi
+}
+
+# icon NAME — Nerd Font glyph plus a space when ICONS=nerd, else nothing
+icon() {
+  [[ "$ICONS" == "nerd" ]] || return 0
+  local g
+  case "$1" in
+    user)    g=$'\xef\x80\x87' ;;  # nf-fa-user
+    folder)  g=$'\xef\x81\xbb' ;;  # nf-fa-folder
+    git)     g=$'\xee\x82\xa0' ;;  # powerline branch
+    model)   g=$'\xef\x8b\x9b' ;;  # nf-fa-microchip
+    tokens)  g=$'\xef\x87\x80' ;;  # nf-fa-database
+    tasks)   g=$'\xef\x82\xae' ;;  # nf-fa-tasks
+    *) return 0 ;;
+  esac
+  printf '%s ' "$g"
+}
+
+# glyph NAME — status symbol for the current mode, with a trailing space where
+# it prefixes text: Nerd Font (ICONS=nerd), plain text (NO_EMOJI=1) or emoji.
+glyph() {
+  local nerd text emoji
+  case "$1" in
+    pause) nerd=$'\xef\x81\x8c ' text="! "  emoji="⏸ " ;;  # nf-fa-pause
+    clock) nerd=$'\xef\x80\x97 ' text=""    emoji="⏱ " ;;  # nf-fa-clock_o
+    bolt)  nerd=$'\xef\x83\xa7'  text="F"   emoji="⚡" ;;  # nf-fa-bolt
+    *) return 0 ;;
+  esac
+  if   [[ "$ICONS" == "nerd" ]];  then printf '%s' "$nerd"
+  elif [[ "$NO_EMOJI" == "1" ]];  then printf '%s' "$text"
+  else                                 printf '%s' "$emoji"
+  fi
+}
+
 strip_ansi() { printf '%s' "$1" | sed "s/${ESC}\[[0-9;]*m//g"; }
 
 # ── user_host ──────────────────────────────────────────────────────────────
 render_user_host_full() {
-  printf "${C_USER}%s@%s${C_RESET}" "$(whoami)" "$(hostname -s)"
+  paint USER_HOST "$(icon user)$(whoami)@$(hostname -s)"
 }
 render_user_host_compact() {
+  local text
   case "${USER_HOST_COMPACT:-short_host}" in
-    user_only) printf "${C_USER}%s${C_RESET}" "$(whoami)" ;;
-    initials)  printf "${C_USER}%s@%s${C_RESET}" "$(whoami | cut -c1)" "$(hostname -s | cut -c1-3)" ;;
-    *)         printf "${C_USER}%s@%s${C_RESET}" "$(whoami | cut -c1)" "$(hostname -s | cut -c1-4)" ;;
+    user_only) text="$(whoami)" ;;
+    initials)  text="$(whoami | cut -c1)@$(hostname -s | cut -c1-3)" ;;
+    *)         text="$(whoami | cut -c1)@$(hostname -s | cut -c1-4)" ;;
   esac
+  paint USER_HOST "$(icon user)${text}"
 }
 
 # ── cwd ────────────────────────────────────────────────────────────────────
 render_cwd_full() {
   [[ -z "$CWD" ]] && return
-  printf "${C_CWD}%s${C_RESET}" "$CWD"
+  paint CWD "$(icon folder)${CWD}"
 }
 render_cwd_compact() {
   [[ -z "$CWD" ]] && return
+  local text
   case "${CWD_COMPACT:-basename}" in
-    tilde) printf "${C_CWD}%s${C_RESET}" "${CWD/#$HOME/\~}" ;;
+    tilde) text="${CWD/#$HOME/\~}" ;;
     short)
       local rel="${CWD/#$HOME/\~}"
       local base; base=$(basename "$rel")
@@ -94,10 +230,11 @@ render_cwd_compact() {
         for (i=2; i<=NF; i++) printf "/%s", substr($i,1,1)
         print ""
       }')
-      printf "${C_CWD}%s/%s${C_RESET}" "$short_dir" "$base"
+      text="${short_dir}/${base}"
       ;;
-    *) printf "${C_CWD}%s${C_RESET}" "$(basename "$CWD")" ;;
+    *) text="$(basename "$CWD")" ;;
   esac
+  paint CWD "$(icon folder)${text}"
 }
 
 # ── git ────────────────────────────────────────────────────────────────────
@@ -108,39 +245,38 @@ render_git_full() {
   local dirty
   dirty=$(git -C "$CWD" status --porcelain 2>/dev/null | head -1)
   [[ -n "$dirty" ]] && branch+="*"
-  printf "%s" "$branch"
+  paint GIT "$(icon git)${branch}"
 }
 render_git_compact() { render_git_full; }
 
 # ── model ──────────────────────────────────────────────────────────────────
 render_model_full() {
   if [[ "${MODEL_FULL:-id}" == "display_name" && -n "$MODEL_NAME" ]]; then
-    printf "%s" "$MODEL_NAME"; return
+    paint MODEL "$(icon model)${MODEL_NAME}"; return
   fi
   [[ -z "$MODEL" ]] && return
-  printf "%s" "$MODEL"
+  paint MODEL "$(icon model)${MODEL}"
 }
 render_model_compact() {
   [[ -z "$MODEL" ]] && return
+  local text family version
   case "${MODEL_COMPACT:-family_version}" in
-    full) printf "%s" "$MODEL" ;;
-    display_name) printf "%s" "${MODEL_NAME:-$MODEL}" ;;
+    full) text="$MODEL" ;;
+    display_name) text="${MODEL_NAME:-$MODEL}" ;;
     family_version)
-      local family version
       family=$(printf '%s' "$MODEL" | sed 's/claude-\([a-z]*\)-.*/\1/')
       if [[ -z "$family" || "$family" == "$MODEL" ]]; then
-        printf "%s" "$MODEL"
+        text="$MODEL"
       else
         version=$(printf '%s' "$MODEL" | sed "s/claude-${family}-//" | tr '-' '.')
-        printf "%s %s" "$family" "$version"
+        text="${family} ${version}"
       fi
       ;;
     *)
-      local family
-      family=$(printf '%s' "$MODEL" | sed 's/claude-\([a-z]*\)-.*/\1/')
-      printf "%s" "$family"
+      text=$(printf '%s' "$MODEL" | sed 's/claude-\([a-z]*\)-.*/\1/')
       ;;
   esac
+  paint MODEL "$(icon model)${text}"
 }
 
 # Context usage %: prefer Claude Code's pre-calculated .context_window.used_percentage,
@@ -159,30 +295,31 @@ render_tokens_full() {
   local used_k total_k
   used_k=$(awk "BEGIN {printf \"%.0f\", $TOKENS_USED / 1000}")
   total_k=$(awk "BEGIN {printf \"%.0f\", $TOKENS_MAX / 1000}")
-  printf "${C_TOKEN}%sk/%sk tokens${C_RESET}" "$used_k" "$total_k"
+  paint TOKENS "$(icon tokens)${used_k}k/${total_k}k tokens"
 }
 render_tokens_compact() {
   [[ -z "$TOKENS_USED" || -z "$TOKENS_MAX" ]] && return
   case "${TOKENS_COMPACT:-numbers}" in
     percent)
       local pct; pct=$(_context_pct)
-      printf "${C_TOKEN}%s%%${C_RESET}" "$pct"
+      paint TOKENS "$(icon tokens)${pct}%"
       ;;
     *)
       local used_k total_k
       used_k=$(awk "BEGIN {printf \"%.0f\", $TOKENS_USED / 1000}")
       total_k=$(awk "BEGIN {printf \"%.0f\", $TOKENS_MAX / 1000}")
-      printf "${C_TOKEN}%sk/%sk${C_RESET}" "$used_k" "$total_k"
+      paint TOKENS "$(icon tokens)${used_k}k/${total_k}k"
       ;;
   esac
 }
 
 # ── context_bar ────────────────────────────────────────────────────────────
-_bar_color() {
+# _bar_level PCT — the color role for a usage percentage (BAR_WARN / BAR_CRIT)
+_bar_level() {
   local pct=$1
-  if   (( pct < 50 )); then printf '%s' "$C_GREEN"
-  elif (( pct < 80 )); then printf '%s' "$C_YELLOW"
-  else                      printf '%s' "$C_RED"
+  if   (( pct < BAR_WARN )); then printf 'OK'
+  elif (( pct < BAR_CRIT )); then printf 'WARN'
+  else                            printf 'CRIT'
   fi
 }
 _bar_chars() {
@@ -190,37 +327,35 @@ _bar_chars() {
   local filled empty i bar=""
   filled=$(awk "BEGIN {n=int(($pct/100.0)*$width+0.5); print (n>$width)?$width:n}")
   empty=$(( width - filled ))
-  for ((i=0; i<filled; i++)); do bar+="▓"; done
-  for ((i=0; i<empty;  i++)); do bar+="░"; done
+  for ((i=0; i<filled; i++)); do bar+="$BAR_FILLED"; done
+  for ((i=0; i<empty;  i++)); do bar+="$BAR_EMPTY"; done
   printf '%s' "$bar"
 }
 render_context_bar_full() {
-  local pct color bar
+  local pct
   pct=$(_context_pct)
   [[ -z "$pct" ]] && return
-  color=$(_bar_color "$pct")
-  bar=$(_bar_chars "$pct" 8)
-  printf "${color}%s %s%%${C_RESET}" "$bar" "$pct"
+  paint "$(_bar_level "$pct")" "$(_bar_chars "$pct" 8) ${pct}%"
 }
 render_context_bar_compact() {
-  local pct color
+  local pct level
   pct=$(_context_pct)
   [[ -z "$pct" ]] && return
-  color=$(_bar_color "$pct")
+  level=$(_bar_level "$pct")
   case "${CONTEXT_BAR_COMPACT:-percent}" in
-    bar) printf "${color}%s${C_RESET}" "$(_bar_chars "$pct" 4)" ;;
-    *)   printf "${color}%s%%${C_RESET}" "$pct" ;;
+    bar) paint "$level" "$(_bar_chars "$pct" 4)" ;;
+    *)   paint "$level" "${pct}%" ;;
   esac
 }
 
 # ── cost ───────────────────────────────────────────────────────────────────
 # Uses pre-calculated .cost.total_cost_usd from Claude Code payload
-render_cost_full()    { [[ -z "$COST_USD" ]] && return; printf "~\$%.2f" "$COST_USD"; }
-render_cost_compact() { [[ -z "$COST_USD" ]] && return; printf "\$%.2f" "$COST_USD"; }
+render_cost_full()    { [[ -z "$COST_USD" ]] && return; paint COST "$(printf '~$%.2f' "$COST_USD")"; }
+render_cost_compact() { [[ -z "$COST_USD" ]] && return; paint COST "$(printf '$%.2f' "$COST_USD")"; }
 
 # ── session_id ─────────────────────────────────────────────────────────────
-render_session_id_full()    { [[ -z "$SESSION" ]] && return; printf "#%s" "${SESSION:0:6}"; }
-render_session_id_compact() { [[ -z "$SESSION" ]] && return; printf "#%s" "${SESSION:0:4}"; }
+render_session_id_full()    { [[ -z "$SESSION" ]] && return; paint SESSION_ID "#${SESSION:0:6}"; }
+render_session_id_compact() { [[ -z "$SESSION" ]] && return; paint SESSION_ID "#${SESSION:0:4}"; }
 
 # ── shared: durations ──────────────────────────────────────────────────────
 # 42s · 7m · 1h05m · 3d
@@ -240,23 +375,23 @@ _fmt_dur() {
 render_permission_full() {
   case "$PERM_MODE" in
     ""|default)        return ;;
-    plan)              printf "${C_YELLOW}plan mode${C_RESET}" ;;
-    acceptEdits)       printf "${C_YELLOW}accept edits${C_RESET}" ;;
-    bypassPermissions) printf "${C_RED}bypass perms${C_RESET}" ;;
-    auto)              printf "${C_YELLOW}auto mode${C_RESET}" ;;
-    dontAsk)           printf "${C_YELLOW}don't ask${C_RESET}" ;;
-    *)                 printf "%s" "$PERM_MODE" ;;
+    plan)              paint PERMISSION "plan mode" ;;
+    acceptEdits)       paint PERMISSION "accept edits" ;;
+    bypassPermissions) paint CRIT "bypass perms" ;;
+    auto)              paint PERMISSION "auto mode" ;;
+    dontAsk)           paint PERMISSION "don't ask" ;;
+    *)                 paint PERMISSION "$PERM_MODE" ;;
   esac
 }
 render_permission_compact() {
   case "$PERM_MODE" in
     ""|default)        return ;;
-    plan)              printf "${C_YELLOW}plan${C_RESET}" ;;
-    acceptEdits)       printf "${C_YELLOW}edits${C_RESET}" ;;
-    bypassPermissions) printf "${C_RED}bypass${C_RESET}" ;;
-    auto)              printf "${C_YELLOW}auto${C_RESET}" ;;
-    dontAsk)           printf "${C_YELLOW}noask${C_RESET}" ;;
-    *)                 printf "%s" "$PERM_MODE" ;;
+    plan)              paint PERMISSION "plan" ;;
+    acceptEdits)       paint PERMISSION "edits" ;;
+    bypassPermissions) paint CRIT "bypass" ;;
+    auto)              paint PERMISSION "auto" ;;
+    dontAsk)           paint PERMISSION "noask" ;;
+    *)                 paint PERMISSION "$PERM_MODE" ;;
   esac
 }
 
@@ -268,11 +403,11 @@ render_waiting_full() {
   [[ "$WAITING" == "true" ]] || return
   local age=""
   [[ "$WAITING_SINCE" =~ ^[0-9]+$ ]] && age=" $(_fmt_dur $(( NOW - WAITING_SINCE )))"
-  printf "${C_RED}⏸ needs permission%s${C_RESET}" "$age"
+  paint WAITING "$(glyph pause)needs permission${age}"
 }
 render_waiting_compact() {
   [[ "$WAITING" == "true" ]] || return
-  printf "${C_RED}⏸ perm${C_RESET}"
+  paint WAITING "$(glyph pause)perm"
 }
 
 # ── last_tool ──────────────────────────────────────────────────────────────
@@ -283,15 +418,15 @@ render_last_tool_full() {
   [[ "$name" == mcp__* ]] && name="${name##*__}"
   local max="${LAST_TOOL_MAX:-30}"
   (( ${#detail} > max )) && detail="${detail:0:max-1}…"
-  if [[ -n "$detail" ]]; then printf "%s(%s)" "$name" "$detail"
-  else                        printf "%s" "$name"
+  if [[ -n "$detail" ]]; then paint LAST_TOOL "${name}(${detail})"
+  else                        paint LAST_TOOL "$name"
   fi
 }
 render_last_tool_compact() {
   [[ -z "$LAST_TOOL" ]] && return
   local name="$LAST_TOOL"
   [[ "$name" == mcp__* ]] && name="${name##*__}"
-  printf "%s" "$name"
+  paint LAST_TOOL "$name"
 }
 
 # ── compaction ─────────────────────────────────────────────────────────────
@@ -299,11 +434,11 @@ render_last_tool_compact() {
 render_compaction_full() {
   [[ "$COMPACTIONS" =~ ^[0-9]+$ ]] && (( COMPACTIONS > 0 )) || return
   local word="compactions"; (( COMPACTIONS == 1 )) && word="compaction"
-  printf "%d %s" "$COMPACTIONS" "$word"
+  paint COMPACTION "${COMPACTIONS} ${word}"
 }
 render_compaction_compact() {
   [[ "$COMPACTIONS" =~ ^[0-9]+$ ]] && (( COMPACTIONS > 0 )) || return
-  printf "⟲%d" "$COMPACTIONS"
+  paint COMPACTION "⟲${COMPACTIONS}"
 }
 
 # ── last_turn ──────────────────────────────────────────────────────────────
@@ -322,28 +457,28 @@ _turn_state() {
 render_last_turn_full() {
   local state secs; read -r state secs <<<"$(_turn_state)"
   case "$state" in
-    working) printf "turn %s" "$(_fmt_dur "$secs")" ;;
-    idle)    printf "last turn %s ago" "$(_fmt_dur "$secs")" ;;
+    working) paint LAST_TURN "turn $(_fmt_dur "$secs")" ;;
+    idle)    paint LAST_TURN "last turn $(_fmt_dur "$secs") ago" ;;
   esac
 }
 render_last_turn_compact() {
   local state secs; read -r state secs <<<"$(_turn_state)"
   case "$state" in
-    working) printf "▶%s" "$(_fmt_dur "$secs")" ;;
-    idle)    printf "%s ago" "$(_fmt_dur "$secs")" ;;
+    working) paint LAST_TURN "▶$(_fmt_dur "$secs")" ;;
+    idle)    paint LAST_TURN "$(_fmt_dur "$secs") ago" ;;
   esac
 }
 
 # ── session_name ───────────────────────────────────────────────────────────
 # .session_name is set once the session is named (/rename); hides otherwise
-render_session_name_full() { [[ -z "$SESSION_NAME" ]] && return; printf "%s" "$SESSION_NAME"; }
+render_session_name_full() { [[ -z "$SESSION_NAME" ]] && return; paint SESSION_NAME "$SESSION_NAME"; }
 render_session_name_compact() {
   [[ -z "$SESSION_NAME" ]] && return
   local max="${SESSION_NAME_MAX:-16}"
   if (( ${#SESSION_NAME} > max )); then
-    printf "%s…" "${SESSION_NAME:0:$((max - 1))}"
+    paint SESSION_NAME "${SESSION_NAME:0:$((max - 1))}…"
   else
-    printf "%s" "$SESSION_NAME"
+    paint SESSION_NAME "$SESSION_NAME"
   fi
 }
 
@@ -364,15 +499,15 @@ _fmt_ms() {
     fi
   fi
 }
-render_duration_full()    { [[ -z "$DURATION_MS" ]] && return; printf "⏱ %s" "$(_fmt_ms "$DURATION_MS" full)"; }
-render_duration_compact() { [[ -z "$DURATION_MS" ]] && return; _fmt_ms "$DURATION_MS" compact; }
+render_duration_full()    { [[ -z "$DURATION_MS" ]] && return; paint DURATION "$(glyph clock)$(_fmt_ms "$DURATION_MS" full)"; }
+render_duration_compact() { [[ -z "$DURATION_MS" ]] && return; paint DURATION "$(_fmt_ms "$DURATION_MS" compact)"; }
 render_api_time_full() {
   [[ -z "$API_DURATION_MS" || "$API_DURATION_MS" == "0" ]] && return
-  printf "api %s" "$(_fmt_ms "$API_DURATION_MS" full)"
+  paint API_TIME "api $(_fmt_ms "$API_DURATION_MS" full)"
 }
 render_api_time_compact() {
   [[ -z "$API_DURATION_MS" || "$API_DURATION_MS" == "0" ]] && return
-  printf "api %s" "$(_fmt_ms "$API_DURATION_MS" compact)"
+  paint API_TIME "api $(_fmt_ms "$API_DURATION_MS" compact)"
 }
 
 # ── lines ──────────────────────────────────────────────────────────────────
@@ -380,32 +515,32 @@ render_api_time_compact() {
 render_lines_full() {
   [[ -z "$LINES_ADDED" && -z "$LINES_REMOVED" ]] && return
   [[ "${LINES_ADDED:-0}" == "0" && "${LINES_REMOVED:-0}" == "0" ]] && return
-  printf "${C_GREEN}+%s${C_RESET} ${C_RED}-%s${C_RESET} lines" "${LINES_ADDED:-0}" "${LINES_REMOVED:-0}"
+  printf '%s %s lines' "$(paint LINES_ADDED "+${LINES_ADDED:-0}")" "$(paint LINES_REMOVED "-${LINES_REMOVED:-0}")"
 }
 render_lines_compact() {
   [[ -z "$LINES_ADDED" && -z "$LINES_REMOVED" ]] && return
   [[ "${LINES_ADDED:-0}" == "0" && "${LINES_REMOVED:-0}" == "0" ]] && return
-  printf "${C_GREEN}+%s${C_RESET}${C_RED}-%s${C_RESET}" "${LINES_ADDED:-0}" "${LINES_REMOVED:-0}"
+  printf '%s%s' "$(paint LINES_ADDED "+${LINES_ADDED:-0}")" "$(paint LINES_REMOVED "-${LINES_REMOVED:-0}")"
 }
 
 # ── version ────────────────────────────────────────────────────────────────
-render_version_full()    { [[ -z "$VERSION" ]] && return; printf "v%s" "$VERSION"; }
-render_version_compact() { [[ -z "$VERSION" ]] && return; printf "v%s" "$(printf '%s' "$VERSION" | cut -d. -f1-2)"; }
+render_version_full()    { [[ -z "$VERSION" ]] && return; paint VERSION "v${VERSION}"; }
+render_version_compact() { [[ -z "$VERSION" ]] && return; paint VERSION "v$(printf '%s' "$VERSION" | cut -d. -f1-2)"; }
 
 # ── fast_mode ──────────────────────────────────────────────────────────────
 # Shows only while fast mode is on
-render_fast_mode_full()    { [[ "$FAST_MODE" == "true" ]] && printf "fast"; }
-render_fast_mode_compact() { [[ "$FAST_MODE" == "true" ]] && printf "⚡"; }
+render_fast_mode_full()    { [[ "$FAST_MODE" == "true" ]] && paint FAST_MODE "fast"; }
+render_fast_mode_compact() { [[ "$FAST_MODE" == "true" ]] && paint FAST_MODE "$(glyph bolt)"; }
 
 # ── output_style ───────────────────────────────────────────────────────────
 # Hides for the default style
 render_output_style_full() {
   [[ -z "$OUTPUT_STYLE" || "$OUTPUT_STYLE" == "default" ]] && return
-  printf "style: %s" "$OUTPUT_STYLE"
+  paint OUTPUT_STYLE "style: ${OUTPUT_STYLE}"
 }
 render_output_style_compact() {
   [[ -z "$OUTPUT_STYLE" || "$OUTPUT_STYLE" == "default" ]] && return
-  printf "%s" "$OUTPUT_STYLE"
+  paint OUTPUT_STYLE "$OUTPUT_STYLE"
 }
 
 
@@ -420,12 +555,12 @@ _task_count() {
 render_tasks_full() {
   local count; count=$(_task_count)
   [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 )) || return
-  printf "%d tasks" "$count"
+  paint TASKS "$(icon tasks)${count} tasks"
 }
 render_tasks_compact() {
   local count; count=$(_task_count)
   [[ "$count" =~ ^[0-9]+$ ]] && (( count > 0 )) || return
-  printf "%d" "$count"
+  paint TASKS "$(icon tasks)${count}"
 }
 
 # ── rate_limit ─────────────────────────────────────────────────────────────
@@ -446,23 +581,19 @@ render_rate_limit_full() {
   [[ -z "$pct" ]] && return
   local pct_int; pct_int=$(awk "BEGIN {printf \"%.0f\", $pct}")
   local pct_fmt; pct_fmt=$(awk "BEGIN {printf \"%.2f\", $pct}")
-  local color; color=$(_bar_color "$pct_int")
-  local bar;   bar=$(_bar_chars "$pct_int" 6)
-  printf "${color}%s %s%% %s${C_RESET}" "$bar" "$pct_fmt" "$(_rate_label)"
+  paint "$(_bar_level "$pct_int")" "$(_bar_chars "$pct_int" 6) ${pct_fmt}% $(_rate_label)"
 }
 render_rate_limit_compact() {
   local pct; pct=$(_rate_pct)
   [[ -z "$pct" ]] && return
   local pct_int; pct_int=$(awk "BEGIN {printf \"%.0f\", $pct}")
   local pct_fmt; pct_fmt=$(awk "BEGIN {printf \"%.2f\", $pct}")
-  local color; color=$(_bar_color "$pct_int")
-  local bar;   bar=$(_bar_chars "$pct_int" 6)
-  printf "${color}%s %s%%w${C_RESET}" "$bar" "$pct_fmt"
+  paint "$(_bar_level "$pct_int")" "$(_bar_chars "$pct_int" 6) ${pct_fmt}%w"
 }
 
 # ── badges ─────────────────────────────────────────────────────────────────
 render_badges_full() {
-  local parts=() result="" sep=""
+  local parts=() result="" sep="" p
   case "$EFFORT" in
     high)   parts+=("high-effort") ;;
     medium) parts+=("med-effort") ;;
@@ -470,33 +601,42 @@ render_badges_full() {
   [[ "$THINKING" == "true" ]] && parts+=("thinking")
   [[ ${#parts[@]} -eq 0 ]] && return
   for p in "${parts[@]}"; do result+="${sep}${p}"; sep=" · "; done
-  printf "%s" "$result"
+  paint BADGES "$result"
 }
 render_badges_compact() {
-  local out=""
+  # Glyph sets: emoji (default), nerd (ICONS=nerd), text (NO_EMOJI=1)
+  local hi med think out=""
+  if   [[ "$ICONS" == "nerd" ]]; then hi=$'\xef\x81\xad'; med="◈"; think=$'\xef\x83\xab'  # nf-fa-fire, nf-fa-lightbulb_o
+  elif [[ "$NO_EMOJI" == "1" ]]; then hi="H"; med="M"; think="T"
+  else                                hi="🔥"; med="◈"; think="🤔"
+  fi
   case "$EFFORT" in
-    high)   out+="🔥" ;;
-    medium) out+="◈" ;;
+    high)   out+="$hi" ;;
+    medium) out+="$med" ;;
   esac
-  [[ "$THINKING" == "true" ]] && out+="🤔"
+  if [[ "$THINKING" == "true" ]]; then
+    [[ -n "$out" && "$NO_EMOJI" == "1" && "$ICONS" != "nerd" ]] && out+="+"
+    out+="$think"
+  fi
   [[ -z "$out" ]] && return
-  printf "%s" "$out"
+  paint BADGES "$out"
 }
 
 # ── workspace ──────────────────────────────────────────────────────────────
 render_workspace_full() {
   [[ -z "$WORKSPACE_DIR" ]] && return
-  printf "${C_CWD}%s${C_RESET}" "${WORKSPACE_DIR/#$HOME/\~}"
+  paint WORKSPACE "$(icon folder)${WORKSPACE_DIR/#$HOME/\~}"
 }
 render_workspace_compact() {
   [[ -z "$WORKSPACE_DIR" ]] && return
-  printf "${C_CWD}%s${C_RESET}" "$(basename "$WORKSPACE_DIR")"
+  paint WORKSPACE "$(icon folder)$(basename "$WORKSPACE_DIR")"
 }
 
 # ── assembly ───────────────────────────────────────────────────────────────
 assemble() {
   local mode=$1
-  local parts=() mod val result="" sep=""
+  local parts=() mod val result="" sep="" sep_painted
+  sep_painted=$(paint SEPARATOR "$SEPARATOR")
   for mod in ${MODULES}; do
     [[ "$mod" =~ ^[a-z_]+$ ]] || continue
     val=$(render_${mod}_${mode} 2>/dev/null)
@@ -504,7 +644,7 @@ assemble() {
   done
   for val in "${parts[@]}"; do
     result+="${sep}${val}"
-    sep="${SEPARATOR}"
+    sep="$sep_painted"
   done
   printf '%s' "$result"
 }
