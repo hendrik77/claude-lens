@@ -331,3 +331,134 @@ test_parser_works_in_utf8_locale() {
     return 0
   done
 }
+
+# ── byte-level hardening (review fix-up) ───────────────────────────────────
+# _cp_raw_dropped BYTES: SEPARATOR="<BYTES>" must be dropped entirely
+_cp_raw_dropped() {
+  _cp_setup
+  # shellcheck disable=SC2059  # the argument is a printf escape such as \x9b
+  { printf 'SEPARATOR="a'; printf "$1"; printf 'b"\nTHEME=mono\n'; } >"$P/.claude/statusline.conf"
+  out=$(_cp_parse)
+  assert_eq "" "$(_cp_val "$out" SEPARATOR)" "value with bytes $1 must be dropped"
+  assert_eq "mono" "$(_cp_val "$out" THEME)" "later lines still apply"
+}
+
+test_raw_c1_bytes_are_dropped() {
+  _cp_raw_dropped '\x9b31m'
+  _cp_raw_dropped '\x9d0;x'
+  _cp_raw_dropped '\x80'
+}
+
+test_bare_raw_c1_bytes_are_dropped() {
+  _cp_setup
+  printf 'SEPARATOR=\x9b31m\x9d0;x\n' >"$P/.claude/statusline.conf"
+  out=$(_cp_parse)
+  assert_eq "" "$(_cp_val "$out" SEPARATOR)"
+}
+
+test_overlong_and_invalid_utf8_are_dropped() {
+  _cp_raw_dropped '\xc0\x9b'
+  _cp_raw_dropped '\xc1\xbf'
+  _cp_raw_dropped '\xe0\x80\x9b'
+  _cp_raw_dropped '\xe0\x9f\xbf'
+  _cp_raw_dropped '\xf0\x80\x80\x9b'
+  _cp_raw_dropped '\xf0\x8f\xbf\xbf'
+  _cp_raw_dropped '\xf4\x90\x80\x80'
+  _cp_raw_dropped '\xf5\x80\x80\x80'
+  _cp_raw_dropped '\xff'
+  _cp_raw_dropped '\xed\xa0\x80'
+  _cp_raw_dropped '\xe2\x96'
+  _cp_raw_dropped '\xc3'
+}
+
+test_utf8_c1_range_is_dropped() {
+  _cp_raw_dropped '\xc2\x80'
+  _cp_raw_dropped '\xc2\x9b'
+  _cp_raw_dropped '\xc2\x9d'
+  _cp_raw_dropped '\xc2\x9f'
+}
+
+test_valid_utf8_is_kept() {
+  _cp_setup
+  printf 'SEPARATOR=" \xc2\xa0\xc3\xa9\xe2\x96\x93\xf0\x9f\x98\x80 "\n' >"$P/.claude/statusline.conf"
+  out=$(_cp_parse)
+  assert_eq $' \xc2\xa0\xc3\xa9\xe2\x96\x93\xf0\x9f\x98\x80 ' "$(_cp_val "$out" SEPARATOR)"
+}
+
+# ── overlong lines are skipped, not split ──────────────────────────────────
+test_overlong_line_is_skipped_whole() {
+  _cp_setup
+  {
+    i=0; while [ $i -lt 1025 ]; do printf ' '; i=$((i+1)); done
+    printf 'SEPARATOR=ZZ\n'
+    i=0; while [ $i -lt 3000 ]; do printf 'x'; i=$((i+1)); done
+    printf '\nTHEME=mono\n'
+    printf 'BAR_FILLED=k\n'
+  } >"$P/.claude/statusline.conf"
+  out=$(_cp_parse)
+  assert_eq "" "$(_cp_val "$out" SEPARATOR)" "tail of an overlong line must not be applied"
+  assert_eq "mono" "$(_cp_val "$out" THEME)"
+  assert_eq "k" "$(_cp_val "$out" BAR_FILLED)"
+}
+
+test_line_of_exactly_1024_bytes_is_read() {
+  _cp_setup
+  { printf 'BAR_FILLED=k #'; i=0; while [ $i -lt 1010 ]; do printf 'c'; i=$((i+1)); done; printf '\n'; } >"$P/.claude/statusline.conf"
+  out=$(_cp_parse)
+  assert_eq "k" "$(_cp_val "$out" BAR_FILLED)"
+}
+
+# ── MODULES from a project: deduplicated and capped ────────────────────────
+test_project_modules_are_deduplicated() {
+  _cp_setup
+  m=""; i=0; while [ $i -lt 100 ]; do m="$m git"; i=$((i+1)); done
+  printf 'MODULES="model%s cost git"\n' "$m" >"$P/.claude/statusline.conf"
+  out=$(_cp_lib '_conf_parse "$P/.claude/statusline.conf"; echo "[$MODULES]"')
+  assert_eq "[model git cost]" "$out"
+}
+
+test_project_modules_are_capped_at_32() {
+  _cp_setup
+  m=""; i=0; while [ $i -lt 40 ]; do m="$m m$i"; i=$((i+1)); done
+  m=$(printf '%s' "$m" | tr '0-9' 'a-j')
+  printf 'MODULES="%s"\n' "$m" >"$P/.claude/statusline.conf"
+  out=$(_cp_lib '_conf_parse "$P/.claude/statusline.conf"; set -- $MODULES; echo "$#"')
+  [ "$out" -le 32 ] || fail "more than 32 modules kept: $out"
+  [ "$out" -ge 1 ] || fail "modules lost"
+}
+
+test_global_duplicate_modules_are_untouched() {
+  _cp_setup
+  out=$(_cp_lib 'MODULES="git git"; lens_load_project; echo "$MODULES"')
+  assert_eq "git git" "$out" "only project-provided MODULES is deduplicated"
+}
+
+# ── a project cannot hide permission / waiting ─────────────────────────────
+_cp_pipeline() {  # _cp_pipeline GLOBAL_MODULES -> final MODULES
+  _cp_lib 'PROJECT_CONFIG=1; MODULES="'"$1"'"; WORKSPACE_DIR=$P
+    lens_load_project; lens_apply_preset; lens_apply_defaults; lens_project_protect; echo "$MODULES"'
+}
+
+test_project_cannot_drop_permission_and_waiting() {
+  _cp_setup
+  printf 'MODULES="cost model"\n' >"$P/.claude/statusline.conf"
+  assert_eq "cost model permission waiting" "$(_cp_pipeline 'permission model waiting')"
+}
+
+test_protection_keeps_modules_the_project_retained() {
+  _cp_setup
+  printf 'MODULES="waiting cost"\n' >"$P/.claude/statusline.conf"
+  assert_eq "waiting cost permission" "$(_cp_pipeline 'permission waiting')"
+}
+
+test_protection_adds_nothing_the_user_did_not_have() {
+  _cp_setup
+  printf 'MODULES="cost"\n' >"$P/.claude/statusline.conf"
+  assert_eq "cost" "$(_cp_pipeline 'model')"
+}
+
+test_protection_is_inactive_without_project_config() {
+  _cp_setup
+  out=$(_cp_lib 'MODULES="model"; lens_load_project; lens_apply_defaults; lens_project_protect; echo "$MODULES"')
+  assert_eq "model" "$out"
+}

@@ -1047,6 +1047,40 @@ _conf_denied() {
   return 1
 }
 
+# _conf_utf8_ok VALUE: status 0 if VALUE is ASCII, or strictly valid UTF-8
+# (shortest forms only, no surrogates, nothing above U+10FFFF) without C1
+# controls U+0080..U+009F. Byte based: the caller runs under LC_ALL=C.
+_conf_utf8_ok() {
+  local v=$1 i=0 n=${#1} b b1 b2 need
+  [[ "$v" != *[![:print:]]* ]] && return 0
+  while [[ $i -lt $n ]]; do
+    printf -v b '%d' "'${v:$i:1}"; b=$((b & 255)); i=$((i+1))
+    [[ $b -lt 128 ]] && continue
+    if [[ $b -ge 194 && $b -le 223 ]]; then need=1
+    elif [[ $b -ge 224 && $b -le 239 ]]; then need=2
+    elif [[ $b -ge 240 && $b -le 244 ]]; then need=3
+    else return 1                     # stray 80..BF, C0, C1, F5..FF
+    fi
+    [[ $((i+need)) -le $n ]] || return 1
+    printf -v b1 '%d' "'${v:$i:1}"; b1=$((b1 & 255))
+    [[ $b1 -ge 128 && $b1 -le 191 ]] || return 1
+    case "$b" in
+      194) [[ $b1 -ge 160 ]] || return 1 ;;   # U+0080..U+009F
+      224) [[ $b1 -ge 160 ]] || return 1 ;;   # overlong
+      237) [[ $b1 -le 159 ]] || return 1 ;;   # surrogates
+      240) [[ $b1 -ge 144 ]] || return 1 ;;   # overlong
+      244) [[ $b1 -le 143 ]] || return 1 ;;   # above U+10FFFF
+    esac
+    i=$((i+1)); need=$((need-1))
+    while [[ $need -gt 0 ]]; do
+      printf -v b2 '%d' "'${v:$i:1}"; b2=$((b2 & 255))
+      [[ $b2 -ge 128 && $b2 -le 191 ]] || return 1
+      i=$((i+1)); need=$((need-1))
+    done
+  done
+  return 0
+}
+
 # _conf_value RAW -> REPLY: the value part of a KEY=RAW line. "..." keeps its
 # contents literally except \" and \; '...' is literal; a bare value ends at
 # whitespace followed by #. Nothing is expanded. Status 1 for a malformed line
@@ -1097,17 +1131,9 @@ _conf_value() {
   # control characters (ESC, BEL, tab, ...) are removed: no terminal escape
   # or OSC 52 clipboard write can come from a config value
   out=${out//[[:cntrl:]]/}
-  # C1 controls are U+0080..U+009F = bytes C2 80..C2 9F (the parser runs in the
-  # C locale, so they are plain bytes here); a value containing one is dropped
-  case "$out" in
-    *$'\xc2'*)
-      for c in 80 81 82 83 84 85 86 87 88 89 8a 8b 8c 8d 8e 8f \
-               90 91 92 93 94 95 96 97 98 99 9a 9b 9c 9d 9e 9f; do
-        # shellcheck disable=SC2059  # the format is the \xHH escape being built
-        printf -v b "\\x$c"
-        case "$out" in *$'\xc2'"$b"*) return 1 ;; esac
-      done ;;
-  esac
+  # non-ASCII must be well-formed UTF-8 without C1 controls (raw bytes
+  # 80..9F, overlong forms and U+0080..U+009F can act as CSI/OSC on terminals)
+  _conf_utf8_ok "$out" || return 1
   REPLY=$out
 }
 
@@ -1129,18 +1155,38 @@ _conf_valid() {
   esac
 }
 
+# _conf_modules_norm: REPLY (a module list from a project file) without
+# repeated names and at most 32 of them, so a repo cannot multiply work
+# (128 x git). The global config's own list is left as the user wrote it.
+_conf_modules_norm() {
+  local m seen=" " out="" k=0
+  for m in $REPLY; do
+    case "$seen" in *" $m "*) continue ;; esac
+    [[ $k -lt 32 ]] || break
+    seen+="$m "; out+="${out:+ }$m"; k=$((k+1))
+  done
+  REPLY=$out
+}
+
 # _conf_parse FILE: apply the settings in FILE that pass the allowlist and the
 # type checks, straight into the global variables (so they beat the global
 # config). Reads only a regular, non-symlink file, at most 200 lines of at most
 # 1024 bytes; anything it does not understand is skipped. No external commands.
 _conf_parse() {
-  local LC_ALL=C f=$1 line key raw n=0
+  local LC_ALL=C f=$1 line key raw n=0 chunk drain
   [[ -f "$f" && ! -L "$f" && -r "$f" ]] || return 0
   while IFS= read -r -n 1025 line || [[ -n "$line" ]]; do
     n=$((n+1))
     [[ $n -le 200 ]] || break
+    if [[ ${#line} -gt 1024 ]]; then
+      # overlong: skip the rest of the line too (bounded), never parse the tail
+      drain=0
+      while IFS= read -r -n 4096 chunk && [[ ${#chunk} -ge 4096 ]]; do
+        drain=$((drain+1)); [[ $drain -lt 64 ]] || return 0
+      done
+      continue
+    fi
     line=${line%$'\r'}
-    [[ ${#line} -le 1024 ]] || continue
     [[ "$line" =~ $_RE_CONF_LINE ]] || continue
     key=${BASH_REMATCH[2]}; raw=${BASH_REMATCH[3]}
     _conf_denied "$key" && continue
@@ -1148,6 +1194,7 @@ _conf_parse() {
     [[ "$SCHEMA_PROJECT" == 1 ]] || continue
     _conf_value "$raw" || continue
     _conf_valid "$SCHEMA_TYPE" "$REPLY" || continue
+    [[ "$SCHEMA_TYPE" == modules ]] && _conf_modules_norm
     printf -v "$key" '%s' "$REPLY"
   done <"$f"
   return 0
@@ -1164,8 +1211,25 @@ lens_load_project() {
   [[ "$dir" == /* ]] || return 0
   dir=${dir%/}
   [[ -d "$dir/.claude" && ! -L "$dir/.claude" ]] || return 0
+  LENS_BASE_MODULES=$MODULES   # what the user's own config asked for
+  LENS_PROJECT_ON=1
   _conf_parse "$dir/.claude/statusline.conf"
   _conf_parse "$dir/.claude/statusline.local.conf"
+  return 0
+}
+
+# lens_project_protect: runs after the defaults. A project file may not hide
+# the safety modules: any of permission/waiting that the user's own config
+# listed and that the project (MODULES) dropped is appended again. Nothing is
+# added that the user did not have. When presets arrive they should put their
+# module list into LENS_BASE_MODULES (if still empty) before this runs.
+lens_project_protect() {
+  [[ -n "$LENS_PROJECT_ON" ]] || return 0
+  local m
+  for m in permission waiting; do
+    case " $LENS_BASE_MODULES " in *" $m "*) ;; *) continue ;; esac
+    case " $MODULES " in *" $m "*) ;; *) MODULES+=" $m" ;; esac
+  done
   return 0
 }
 # <<< lens:project-config
@@ -1334,6 +1398,7 @@ lens_main() {
   lens_load_project
   lens_apply_preset
   lens_apply_defaults
+  lens_project_protect
   lens_theme
   lens_colours
   lens_render

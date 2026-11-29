@@ -31,7 +31,11 @@ clipboard, title changes), point the script at other files, or hide the
   `$VAR` are literal text. After a closing quote only a comment may follow;
   otherwise the whole line is ignored (so `X="a"; rm y` does nothing).
 - **Sanitising:** control characters (including ESC, BEL, tab) are removed
-  from values; a value containing a C1 control (U+0080..U+009F) is dropped.
+  from values. A value with any non-ASCII byte must be strictly valid UTF-8
+  (no raw bytes 80..9F, no overlong forms, no surrogates, no C0/C1/F5..FF
+  lead bytes) and must not contain a C1 control (U+0080..U+009F); otherwise
+  the value is dropped. A line longer than 1024 bytes is skipped entirely,
+  including its tail.
   The parser runs under `LC_ALL=C` so these are byte rules and do not depend
   on the user's locale.
 - **Allowlist and types:** a key must be in `CONF_SCHEMA` with `project_ok=1`
@@ -49,6 +53,13 @@ clipboard, title changes), point the script at other files, or hide the
   directly (they beat global ones) and runs before `lens_apply_preset` and
   `lens_apply_defaults`, which fill only what is still empty. A project
   `MODULES` therefore also beats a preset.
+- **Safety modules cannot be hidden.** A project `MODULES` is deduplicated
+  (first occurrence wins) and capped at 32 entries; the global list is left
+  alone, as in v1.0. After the defaults, `lens_project_protect` appends
+  `permission` and `waiting` again if the user's own `MODULES` (before the
+  project layer) had them and the project dropped them. It never adds a
+  module the user did not have. Presets and `MODULES_REMOVE` (T3) must feed
+  this check: a preset's list goes into `LENS_BASE_MODULES`.
 - `<project>` is `workspace.project_dir`, else `cwd`; it must be absolute.
 
 ## Consequences
@@ -62,5 +73,9 @@ clipboard, title changes), point the script at other files, or hide the
   module should be made non-removable by project files.
 - Unsupported project keys are silently ignored (no stderr: the status line
   must stay quiet); `claude-lens preview` can be used to see the result.
+- Accepted risk: the file is checked with `-f` and then opened, so an
+  attacker with write access to the repo could swap in a FIFO between the
+  two (TOCTOU) and stall one redraw. Closing it would need a fork; the
+  attacker already controls the repository.
 - The symlink refusal also blocks legitimate dotfile-manager setups; they
   can set the options in the global config instead.
