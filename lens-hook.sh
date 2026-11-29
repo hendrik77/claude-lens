@@ -52,14 +52,21 @@ if [[ -d "$LENS_DIR/stats" ]]; then
   { read -r COST _ <"$LENS_DIR/$SESSION.cost"; } 2>/dev/null
   case "$COST" in ""|*[!0-9]*) COST="" ;; esac
 fi
+# today.sum: one line "DAY TOTAL_X100 UPDATED sid=cost ...", the cost of
+# the day over all sessions, for the usage module's COST_SCOPE=day.
+SUM=""
+if [[ "$STATS_ON" == true && -n "$COST" ]]; then
+  { IFS= read -r SUM <"$LENS_DIR/stats/today.sum"; } 2>/dev/null
+fi
 RETAIN=${STATS_RETENTION_DAYS:-90}
 case "$RETAIN" in ""|*[!0-9]*|??????*) RETAIN=90 ;; esac
 
 # The event goes in on stdin (it can be large); the old state is small.
-# Output lines: local date, retention cutoff date, new state, stats line (only
-# when stats are on and the event is one we log).
+# Output lines: local date, retention cutoff date, new state, stats line (empty
+# unless stats are on and the event is one we log), today.sum line (empty
+# unless stats are on and a cost snapshot exists).
 OUT=$(printf '%s' "$INPUT" | jq -cr --argjson now "$NOW" --argjson s "$OLD" \
-  --argjson stats "$STATS_ON" --argjson cost "${COST:-null}" --argjson retain "$RETAIN" '
+  --arg sum "$SUM" --argjson stats "$STATS_ON" --argjson cost "${COST:-null}" --argjson retain "$RETAIN" '
   # A short, human-readable hint of what the tool is working on.
   def detail($ev):
     ($ev.tool_input // {}) as $i
@@ -139,7 +146,27 @@ OUT=$(printf '%s' "$INPUT" | jq -cr --argjson now "$NOW" --argjson s "$OLD" \
       .turn_ended_at = $now | .waiting = false
 
     else . end
-  | (day($now), (try day($now - $retain * 86400) catch ""), ., ($line // empty))
+  # Day cost: the session cost minus its cost when the day began (the last
+  # cost seen on an earlier day), so a session spanning midnight is split.
+  | if $stats and $cost != null then
+      day($now) as $d
+      | (if (.cost_base.day // "") == $d then .cost_base else {day: $d, v: (.last_cost // 0)} end) as $b
+      | .cost_base = $b | .last_cost = $cost
+    else . end
+  | . as $st
+  | ( if $stats and $cost != null then
+        day($now) as $d
+        | ($st.cost_base.v) as $b
+        | (if $cost >= $b then $cost - $b else $cost end) as $c
+        | ( ($sum | split(" ")) as $p
+            | if ($p | length) >= 3 and $p[0] == $d
+              then [$p[3:][] | select(startswith($sid + "=") | not)] else [] end ) as $others
+        | ($others + ["\($sid)=\($c)"]) as $ents
+        | ([$ents[] | split("=")[1] | tonumber? // 0] | add) as $total
+        | ([$d, "\($total)", "\($now)"] + $ents) | join(" ")
+      else "" end ) as $sumline
+  | (day($now), (try day($now - $retain * 86400) catch ""), $st,
+     (if $line == null then "" else ($line | tojson) end), $sumline)
 ' 2>/dev/null) || exit 0
 
 {
@@ -147,6 +174,7 @@ OUT=$(printf '%s' "$INPUT" | jq -cr --argjson now "$NOW" --argjson s "$OLD" \
   IFS= read -r CUTOFF
   IFS= read -r NEW
   IFS= read -r LINE
+  IFS= read -r NEWSUM
 } <<<"$OUT"
 [[ -n "$NEW" ]] || exit 0
 TMP="$STATE.$$.tmp"
@@ -157,6 +185,11 @@ if [[ "$STATS_ON" == true ]]; then
   # One append of a short line: O_APPEND keeps concurrent hooks from mixing.
   if [[ -n "$LINE" && "$DAY" == [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; then
     { printf '%s\n' "$LINE" >>"$LENS_DIR/stats/$DAY.jsonl"; } 2>/dev/null
+  fi
+  if [[ -n "$NEWSUM" && "$NEWSUM" != "$SUM" ]]; then
+    { printf '%s\n' "$NEWSUM" >"$LENS_DIR/stats/today.sum.$$.tmp" &&
+      mv -f "$LENS_DIR/stats/today.sum.$$.tmp" "$LENS_DIR/stats/today.sum"; } 2>/dev/null
+    rm -f "$LENS_DIR/stats/today.sum.$$.tmp" 2>/dev/null
   fi
   # Retention: file names sort by date, so compare names (no fork).
   if [[ "$EVENT" == "SessionStart" && "$CUTOFF" == [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ]]; then

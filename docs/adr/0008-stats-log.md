@@ -61,4 +61,21 @@ call and records activity patterns, so it must be the user's choice.
   the last value before an event is what gets logged.
 - `stats.off/` is one more name under `lens/`; uninstall keeps it unless
   `--purge`.
-- Cost today / budget in `usage` (T9b) builds on this log.
+- Cost today / budget in `usage` (T9b) builds on this log; see below.
+
+## Daily cost cache (T9b)
+
+- When stats are on and a cost snapshot exists, the hook keeps one line,
+  `stats/today.sum`: `YYYY-MM-DD TOTAL_X100 UPDATED sid=cost ...`. It is
+  rewritten (temp file and `mv`) only when it changes. Each session's day cost
+  is its cost minus its cost when the day began (`last_cost` and `cost_base` in
+  the session state), the same split-at-midnight rule as the summary. A day
+  change starts a fresh line.
+- `usage` with `COST_SCOPE=day` reads it with a builtin `read` (no fork) and
+  compares the date with the local date jq already computes for the render.
+  Missing, malformed, other-day or stats-off means the session cost is shown
+  unchanged. The total only moves on hook events, so it can lag the live
+  session cost slightly.
+- `COST_SCOPE`, `COST_DAILY_BUDGET` and `COST_BUDGET_WARN/CRIT` are
+  `project_ok=0`: a repository must not hide a budget warning. Defaults
+  (`session`, no budget) leave all output unchanged.

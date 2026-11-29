@@ -72,6 +72,10 @@ CONF_SCHEMA+=$'BAR_WARN|int|0\n'
 CONF_SCHEMA+=$'BAR_CRIT|int|0\n'
 CONF_SCHEMA+=$'COST_WARN|decimal|0\n'
 CONF_SCHEMA+=$'COST_CRIT|decimal|0\n'
+CONF_SCHEMA+=$'COST_SCOPE|enum:session,day|0\n'
+CONF_SCHEMA+=$'COST_DAILY_BUDGET|decimal|0\n'
+CONF_SCHEMA+=$'COST_BUDGET_WARN|int|0\n'
+CONF_SCHEMA+=$'COST_BUDGET_CRIT|int|0\n'
 CONF_SCHEMA+=$'RATE_WARN|int|0\n'
 CONF_SCHEMA+=$'RATE_CRIT|int|0\n'
 CONF_SCHEMA+=$'RATE_LIMIT_RESET|bool|1\n'
@@ -751,6 +755,15 @@ _usage_prep() {
   _U_CW="" _U_CC=""
   if _dec_x100 "$COST_WARN"; then _U_CW=$REPLY; fi
   if _dec_x100 "$COST_CRIT"; then _U_CC=$REPLY; fi
+  # T9b: budget thresholds, in cents, from COST_DAILY_BUDGET and the percents
+  _U_BUD="" _U_BW="" _U_BC=""
+  if [[ "$COST_SCOPE" == day ]] && _dec_x100 "$COST_DAILY_BUDGET" && (( REPLY > 0 )); then
+    _U_BUD=$REPLY
+    local _bw=80 _bc=100
+    [[ "$COST_BUDGET_WARN" =~ $_RE_UINT18 ]] && _bw=$((10#$COST_BUDGET_WARN))
+    [[ "$COST_BUDGET_CRIT" =~ $_RE_UINT18 ]] && _bc=$((10#$COST_BUDGET_CRIT))
+    _U_BW=$(( (_U_BUD * _bw + 99) / 100 )) _U_BC=$(( (_U_BUD * _bc + 99) / 100 ))
+  fi
   _U_RW=$BAR_WARN _U_RC=$BAR_CRIT
   [[ "$RATE_WARN" =~ $_RE_UINT18 ]] && _U_RW=$((10#$RATE_WARN))
   [[ "$RATE_CRIT" =~ $_RE_UINT18 ]] && _U_RC=$((10#$RATE_CRIT))
@@ -758,15 +771,37 @@ _usage_prep() {
   case "$RATE_LIMIT_RESET" in 1|true|yes|on) _U_RESET=1 ;; *) _U_RESET=0 ;; esac
 }
 
-# _cost_part PREFIX -> REPLY: "<prefix>$1.68" painted; "" without a cost
+# _day_cost -> REPLY: the cost of today over all sessions, in cents, from
+# stats/today.sum (written by lens-hook.sh when stats are on). Status 1 when
+# the file is missing, malformed or from another day: callers fall back to the
+# session cost. One builtin read, no fork.
+_day_cost() {
+  local d t u
+  REPLY=""
+  [[ -n "$LENS_TODAY" ]] || return 1
+  { read -r d t u _ <"$LENS_DIR/stats/today.sum"; } 2>/dev/null || return 1
+  [[ "$d" == "$LENS_TODAY" && "$t" =~ $_RE_INT15 ]] || return 1
+  REPLY=$t
+}
+
+# _cost_part PREFIX [day] -> REPLY: "<prefix>$1.68" painted; "" without a cost.
+# With "day" (the usage module) and COST_SCOPE=day it shows the day total,
+# "<prefix>$2.30 today" (compact: "$2.30/d"), painted against the budget
+# thresholds when COST_DAILY_BUDGET is set, else COST_WARN/COST_CRIT.
 _cost_part() {
-  local role=COST
+  local role=COST cost=$COST_X100 warn crit sfx=""
   REPLY=""
   [[ -z "$COST_X100" ]] && return 0
   _usage_prep
-  if [[ -n "$_U_CW$_U_CC" ]]; then _level_role "$COST_X100" "$_U_CW" "$_U_CC"; role=$REPLY; fi
-  _fmt_fixed "$COST_X100" 2
-  _paint "$role" "${1}\$${REPLY}"
+  warn=$_U_CW crit=$_U_CC
+  if [[ "${2:-}" == day && "$COST_SCOPE" == day ]] && _day_cost; then
+    cost=$REPLY
+    if [[ -n "$_U_BUD" ]]; then warn=$_U_BW crit=$_U_BC; fi
+    if [[ -z "$1" ]]; then sfx="/d"; else sfx=" today"; fi
+  fi
+  if [[ -n "$warn$crit" ]]; then _level_role "$cost" "$warn" "$crit"; role=$REPLY; fi
+  _fmt_fixed "$cost" 2
+  _paint "$role" "${1}\$${REPLY}${sfx}"
 }
 _mod_cost_full()    { _cost_part "~"; }
 _mod_cost_compact() { _cost_part ""; }
@@ -1109,7 +1144,7 @@ _usage_module() {   # MODE
   local mode=$1 out="" w label level rst pct bar
   REPLY=""
   _usage_prep
-  if [[ "$mode" == full ]]; then _cost_part "~"; else _cost_part ""; fi
+  if [[ "$mode" == full ]]; then _cost_part "~" day; else _cost_part "" day; fi
   out=$REPLY
   for w in 5h 7d; do
     _rate_win "$w"
@@ -1362,7 +1397,7 @@ lens_load_global() {
 lens_read_payload() {
   INPUT=""
   IFS= read -r -d '' INPUT
-  eval "$(jq -r '
+  eval "$(jq -r --arg lens_now "${CLAUDE_LENS_NOW:-}" '
   def g(f): try f catch null;
   def v(f): g(f) // "" | tostring;
   def n: if type == "number" then . elif type == "string" then (tonumber? // null) else null end;
@@ -1419,6 +1454,7 @@ lens_read_payload() {
   @sh "RATE_5H_RESET=\(iv(.rate_limits.five_hour.resets_at))",
   @sh "RATE_7D_RESET=\(iv(.rate_limits.seven_day.resets_at))",
   # <<< lens:payload-fields
+  @sh "LENS_TODAY=\((if ($lens_now | test("^[0-9]+$")) then ($lens_now | tonumber) else now end) | floor | strflocaltime("%Y-%m-%d"))",
   @sh "LENS_NOW_JQ=\(now | floor | tostring)"
   )' <<<"$INPUT" 2>/dev/null)"
 

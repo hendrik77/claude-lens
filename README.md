@@ -131,7 +131,7 @@ session cost, never prompt text or tool input. Files older than
 session starts. Cost per day is the change in the session's cost, so a session
 that runs past midnight is split between the two days. Upgrading from an
 earlier release: run `install.sh` again so the `SessionEnd` and
-`PostToolUseFailure` hooks are added. Details in `docs/adr/0008-stats-log.md`.
+`PostToolUseFailure` hooks are added. With stats on, `COST_SCOPE=day` and `COST_DAILY_BUDGET=10` in the config make the `usage` module show today's cost and colour it against a daily budget (see `modules.md`). Details in `docs/adr/0008-stats-log.md`.
 
 ## Preview
 
