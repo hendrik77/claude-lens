@@ -58,8 +58,8 @@ jobs:
         run: /bin/bash tests/run.sh --bash /bin/bash
 
   perf:
-    # Informational: reports ms per render for v1.0 and the current script.
-    # Never blocks a merge.
+    # Reports ms per render for v1.0 and the current script and asserts a
+    # 1.5x speed-up (the target is 2x). Non-blocking: continue-on-error.
     runs-on: ${{ matrix.os }}
     continue-on-error: true
     strategy:
@@ -74,4 +74,4 @@ jobs:
       - name: Install jq if missing
         run: command -v jq >/dev/null || { command -v brew >/dev/null && brew install jq || sudo apt-get install -y jq; }
       - name: Perf comparison with v1.0
-        run: bash tests/perf.sh 50
+        run: bash tests/perf.sh 20 --assert 1.5

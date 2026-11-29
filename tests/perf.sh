@@ -3,7 +3,7 @@
 #
 #   tests/perf.sh [N] [--assert FACTOR]
 #
-# N renders per scenario (default 50). Prints a table and the speed-up per
+# N renders per scenario (default 20, per batch). Prints a table and the speed-up per
 # scenario. With --assert FACTOR the exit status is 1 if any speed-up is
 # below FACTOR; without it the script only reports (CI runs it that way).
 # The v1.0 script comes from the git tag v1.0, else from commit e7d3f20.
@@ -12,11 +12,17 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 
-N=50
+N=20
 ASSERT=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --assert) ASSERT=$2; shift ;;
+    --assert)
+      # FACTOR like 2 or 1.5 -> hundredths
+      case "$2" in
+        *.*) f=${2#*.}00; ASSERT=$(( 10#${2%%.*} * 100 + 10#${f:0:2} )) ;;
+        *)   ASSERT=$(( 10#$2 * 100 )) ;;
+      esac
+      shift ;;
     -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *[!0-9]*|"") echo "perf.sh: bad argument $1" >&2; exit 2 ;;
     *) N=$1 ;;
@@ -42,8 +48,17 @@ sed "s|@HOME@|$WORK/home|g" "$HERE/fixtures/payloads/full-subscriber.json" |
 BASH_BIN=${TEST_BASH:-bash}
 ALL="user_host workspace git model tokens context_bar cost session_id rate_limit badges duration api_time lines version"
 
-# time_runs SCRIPT -> TOTAL_MS for N renders
+# time_runs SCRIPT -> TOTAL_MS for N renders: one warm-up batch, then the
+# median of 5 timed batches
 time_runs() {
+  local list="" sorted
+  _time_batch "$1"
+  for _ in 1 2 3 4 5; do _time_batch "$1"; list="$list $TOTAL_MS"; done
+  sorted=$(printf '%s\n' "$list" | tr ' ' '\n' | sed '/^$/d' | sort -n)
+  TOTAL_MS=$(printf '%s\n' "$sorted" | sed -n 3p)
+}
+
+_time_batch() {
   local t i
   TIMEFORMAT=%3R
   t=$( { time {
@@ -68,7 +83,7 @@ scenario() {
   [ "$new_ms" -gt 0 ] && x100=$(( old_ms * 100 / new_ms ))
   printf '%-34s %8s %8s   %2d.%02dx\n' "$name" \
     "$(( o10 / 10 )).$(( o10 % 10 ))" "$(( n10 / 10 )).$(( n10 % 10 ))" "$(( x100 / 100 ))" "$(( x100 % 100 ))"
-  if [ -n "$ASSERT" ] && [ "$x100" -lt $(( ASSERT * 100 )) ]; then FAILED=1; fi
+  if [ -n "$ASSERT" ] && [ "$x100" -lt "$ASSERT" ]; then FAILED=1; fi
 }
 
 FAILED=0

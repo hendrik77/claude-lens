@@ -41,7 +41,10 @@ get harder, and the generated file would still be what users read and debug.
 - One file to install, read and attach to a bug report.
 - The file grows. Regions and the pipeline names are the structure; reviewers
   should reject edits outside a task's own region.
-- Because the config is sourced inside `lens_load_global`, a `declare` without
-  `-g` in the config is local to that function (bash 3.2 has no `declare -g`);
-  plain assignments and `export` work as before.
+- When the script is executed it sources the config at top level, so
+  `declare` and `typeset` in the config create globals as in v1.0. Library
+  users load it through `lens_load_global`, where only plain assignments are
+  global (bash 3.2 has no `declare -g`).
+- Names starting with `_` or `lens_` are reserved for the script; a config
+  that redefines `main`, `paint` and the like cannot break rendering.
 - A later split into several files stays possible, but would be a new decision.

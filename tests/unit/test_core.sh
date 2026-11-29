@@ -315,3 +315,42 @@ test_hook_rejects_unsafe_session_ids() {
     env -i PATH="$PATH" HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" "$TEST_BASH" "$ROOT/lens-hook.sh"
   assert_eq "" "$(ls -A "$H/lens")"
 }
+
+# ── config sourced at top level, internals protected ───────────────────────
+test_declare_in_config_is_global() {
+  _core_setup
+  cat >"$H/home/.claude/statusline.conf" <<'EOF2'
+declare COLOR_COST=""
+declare MODULES="cost user_host"
+declare -a PARTS=(a b)
+typeset -x EXPORTED=yes
+render_user_host_full() { printf '%s' "${PARTS[1]}"; }
+EOF2
+  out=$(_lens)
+  assert_eq '~$1.68 | b' "$(printf '%s' "$out" | sed "s/$(printf '\033')\[[0-9;]*m//g")"
+  # COLOR_COST declared empty: cost has no colour escape of its own
+  assert_not_contains "$(printf '%s' "$out" | sed 's/.*| //')" "$(printf '\033')" 
+}
+
+test_config_cannot_break_internals() {
+  _core_setup
+  cat >"$H/home/.claude/statusline.conf" <<'EOF2'
+MODULES="cost model"
+main() { echo BROKEN; }
+paint() { :; }
+icon() { :; }
+EOF2
+  assert_eq '~$1.68 | claude-sonnet-4-6' "$(_lens NO_COLOR=1)"
+}
+
+test_int_or_rejects_overlong_numbers() {
+  _core_setup
+  out=$(_lib 'A=12345678901234567890; _int_or A 7; B=007; _int_or B 9; C=x; _int_or C 7; printf "%s %s %s" "$A" "$B" "$C"')
+  assert_eq "7 7 7" "$out"
+}
+
+test_utf8_locale_length_and_truncation() {
+  _core_setup
+  out=$(LIB_LOCALE=C.UTF-8 _lib 'x="a·日"; _vlen "$x"; printf "%s " "$REPLY"; _trunc "$x" 2; printf "%s" "$REPLY"')
+  assert_eq '3 a·' "$out"
+}

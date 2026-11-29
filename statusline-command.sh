@@ -28,6 +28,7 @@ C_RESET="${ESC}[00m"
 # inline differs (ADR-0003).
 _RE_UINT='^[0-9]+$'
 _RE_INT='^-?[0-9]+$'
+_RE_UINT18='^[0-9]{1,18}$'
 _RE_INT15='^-?[0-9]{1,15}$'
 _RE_NAME='^[A-Za-z_][A-Za-z0-9_]*$'
 _RE_SGR='^[0-9]+(;[0-9]+)*$'
@@ -109,7 +110,7 @@ _def() {
 
 # _int_or KEY DEFAULT: KEY must be a non-negative integer, else DEFAULT.
 _int_or() {
-  if [[ "${!1}" =~ $_RE_UINT ]]; then printf -v "$1" '%s' "$((10#${!1}))"
+  if [[ "${!1}" =~ $_RE_UINT18 ]]; then printf -v "$1" '%s' "$((10#${!1}))"
   else printf -v "$1" '%s' "$2"
   fi
 }
@@ -910,15 +911,22 @@ lens_init_env() {
   LENS_CONF="${CLAUDE_LENS_CONF:-$HOME/.claude/statusline.conf}"
   LENS_DIR="${CLAUDE_LENS_DIR:-$HOME/.claude/lens}"
   LENS_CACHE="${CLAUDE_LENS_CACHE:-$LENS_DIR/cache}"
+  case "$LENS_CONF" in */*) ;; *) LENS_CONF="./$LENS_CONF" ;; esac
+  LENS_CONF_LOADED=""
   _ID_DONE="" _TASKS_DONE=""
   _detect_utf8
 }
 
 # 1. The user's config is bash, sourced like ~/.bashrc, before anything else
-# (same meaning as v1.0). Do not add locals here: the config runs in this
-# function's scope.
+# (same meaning as v1.0). When the script is executed the config is sourced at
+# top level (see the end of the file) so that `declare` and `typeset` in it
+# create globals; this function then only notes that. Library users (tests,
+# preview) call it to load the config themselves; there a `declare` without
+# -g would be local to this function (bash 3.2 has no declare -g), so plain
+# assignments are the portable form. No locals here: the config would see them.
 lens_load_global() {
-  case "$LENS_CONF" in */*) ;; *) LENS_CONF="./$LENS_CONF" ;; esac
+  [[ -n "$LENS_CONF_LOADED" ]] && return 0
+  LENS_CONF_LOADED=1
   source "$LENS_CONF" 2>/dev/null
   return 0
 }
@@ -1171,8 +1179,13 @@ lens_render() {
   printf '%s' "$_LINE"
 }
 
-main() {
-  lens_init_env
+# main is a thin name for lens_main: a config that defines its own `main`
+# (a plausible name for a shell function) cannot break the entry point. Names
+# starting with `_` or `lens_` are reserved for the script (modules.md).
+main() { lens_main "$@"; }
+
+lens_main() {
+  [[ -n "$LENS_CONF" ]] || lens_init_env
   lens_load_global
   lens_read_payload
   lens_load_project
@@ -1185,6 +1198,10 @@ main() {
 }
 
 # Run only when executed, not when sourced (tests and the preview tool source it).
+# The config is sourced here, at top level, so its declare/typeset are global.
 if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
-  main "$@"
+  lens_init_env
+  source "$LENS_CONF" 2>/dev/null
+  LENS_CONF_LOADED=1
+  lens_main "$@"
 fi

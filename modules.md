@@ -245,7 +245,7 @@ render_git_full() { printf '(%s)' "$(lens_builtin git full)"; }
 
 Helpers for these functions: `paint ROLE TEXT` (color by role, plain when the role has none), `icon NAME` (Nerd Font icon when `ICONS=nerd`), `glyph NAME` (`pause`, `clock`, `bolt`), `strip_ansi TEXT` and `lens_builtin MODULE MODE` (the built-in rendering). The payload variables are set when the functions run: `CWD`, `MODEL`, `MODEL_NAME`, `COST_USD`, `SESSION`, `VERSION`, and so on (see the jq list in `statusline-command.sh`). Whole-number forms are also available: `CONTEXT_PCT_I`, `TOKENS_USED_I`, `TOKENS_MAX_I`, `DURATION_MS_I`, `API_DURATION_MS_I`, and hundredths `COST_X100`, `RATE_5H_X100`, `RATE_7D_X100`. Use these for arithmetic: they never contain exponents or decimals, and bash arithmetic does not depend on the locale.
 
-Notes: a `declare` in the config (without `-g`, which bash 3.2 lacks) is local to the loader, so use plain assignments or `export`. `render_*` errors are discarded.
+Notes: the config is sourced at top level when the script runs, so `declare`, `typeset` and `export` in it behave as in 1.0. `render_*` errors are discarded. Names starting with `_` or `lens_` belong to the script and are reserved: do not define functions or variables with those prefixes. A config that defines `main`, `paint`, `icon` or `glyph` only changes what its own functions see; rendering does not use them.
 
 ## Environment variables for tests and tools
 
