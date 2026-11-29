@@ -1,0 +1,4 @@
+MODULES="context_bar rate_limit"
+BAR_WARN=20
+BAR_CRIT=90
+RATE_LIMIT_WINDOW=five_hour

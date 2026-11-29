@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test stub: "date +%s" returns FAKE_NOW when set; everything else runs the
+# real date found on LENS_REAL_PATH (the PATH without the stub directory).
+if [ "$1" = "+%s" ] && [ -n "$FAKE_NOW" ]; then
+  echo "$FAKE_NOW"
+  exit 0
+fi
+PATH="${LENS_REAL_PATH:-$PATH}"
+exec date "$@"
