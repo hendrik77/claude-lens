@@ -916,6 +916,7 @@ lens_init_env() {
   LENS_CACHE="${CLAUDE_LENS_CACHE:-$LENS_DIR/cache}"
   case "$LENS_CONF" in */*) ;; *) LENS_CONF="./$LENS_CONF" ;; esac
   LENS_CONF_LOADED=""
+  PRESET="" MODULES_ADD="" MODULES_REMOVE=""   # config-only keys, never from the environment
   _ID_DONE="" _TASKS_DONE=""
   _detect_utf8
 }
@@ -1077,7 +1078,8 @@ lens_apply_defaults() {
   # MODULES_REMOVE / MODULES_ADD act on whichever MODULES won (config, preset
   # or default). Removal first, then additions are appended unless present.
   if [[ -n "${MODULES_REMOVE:-}" || -n "${MODULES_ADD:-}" ]]; then
-    local _m _r _keep="" _skip
+    local _m _r _keep="" _skip _of=$-
+    set -f
     for _m in $MODULES; do
       _skip=0
       for _r in ${MODULES_REMOVE:-}; do [[ "$_m" == "$_r" ]] && _skip=1; done
@@ -1087,6 +1089,7 @@ lens_apply_defaults() {
       case " $_keep " in *" $_m "*) ;; *) _keep+="${_keep:+ }$_m" ;; esac
     done
     MODULES=$_keep
+    [[ "$_of" == *f* ]] || set +f
   fi
   _int_or MAX_WIDTH 120
   _int_or SECOND_LINE_BREAK 0

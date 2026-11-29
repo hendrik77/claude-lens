@@ -460,10 +460,13 @@ do_install() {
       if [ -n "$PRESET" ]; then
         # PRESET only fills keys the config leaves unset, so the keys a preset
         # controls are commented out in the starter config.
-        sed -e "s/^# PRESET=.*/PRESET=$PRESET/" \
-            -e 's/^\(MODULES=\)/# \1/' \
-            -e 's/^\(SECOND_LINE_BREAK=\)/# \1/' \
-            -e 's/^\(TOKENS_COMPACT=\)/# \1/' \
+        # Keys each preset sets (keep in step with _preset_* in statusline-command.sh).
+        case "$PRESET" in
+          minimal) PRESET_KEYS="MODULES" ;;
+          coder) PRESET_KEYS="MODULES|TOKENS_COMPACT" ;;
+          *) PRESET_KEYS="MODULES|SECOND_LINE_BREAK" ;;
+        esac
+        sed -E -e "s/^# PRESET=.*/PRESET=$PRESET/" -e "s/^($PRESET_KEYS)=/# \\1=/" \
             "$SRC_DIR/statusline.conf.example" >"$CLAUDE_DIR/statusline.conf" ||
           die "cannot write the starter config"
       else

@@ -100,10 +100,53 @@ test_preset_with_theme() {
 
 test_empty_color_beats_preset_theme() {
   _p_setup
-  printf 'PRESET=coder\nCOLOR_MODEL=""\n' >"$H/home/.claude/statusline.conf"
+  printf 'PRESET=coder\nCOLOR_MODEL=""\nCOLOR_WORKSPACE=""\nCOLOR_SEPARATOR=""\nCOLOR_OK=""\nCOLOR_COST=""\nCOLOR_LINES_ADDED=""\nCOLOR_LINES_REMOVED=""\n' >"$H/home/.claude/statusline.conf"
   out=$(env -i PATH="$PATH" HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" TZ=UTC LC_ALL=C USER=user \
       HOSTNAME=host.example CLAUDE_LENS_NOW=1700000000 COLUMNS=200 \
       "$TEST_BASH" "$ROOT/statusline-command.sh" <"$PAYLOAD")
-  assert_contains "$out" "claude-sonnet-4-6" "model text present"
-  case "$out" in *$'\e'"[3"*"mclaude-sonnet-4-6"*) fail "model should be uncoloured" ;; esac
+  assert_eq "$(printf '%s' "$out" | sed 's/\x1b\[[0-9;]*m//g')" "$out" "no escape codes remain when every colour is emptied"
+}
+
+test_preset_env_does_not_leak() {
+  _p_setup
+  base=$(_p '')
+  printf '' >"$H/home/.claude/statusline.conf"
+  out=$(env -i PATH="$PATH" HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" TZ=UTC LC_ALL=C USER=user \
+      HOSTNAME=host.example CLAUDE_LENS_NOW=1700000000 NO_COLOR=1 COLUMNS=200 \
+      PRESET=coder MODULES_ADD=cost MODULES_REMOVE=workspace \
+      "$TEST_BASH" "$ROOT/statusline-command.sh" <"$PAYLOAD")
+  assert_eq "$base" "$out"
+  out=$(env -i PATH="$PATH" HOME="$H/home" ROOT="$ROOT" LC_ALL=C PRESET=coder MODULES_ADD=cost \
+    "$TEST_BASH" -c '. "$ROOT/statusline-command.sh"; lens_init_env; lens_load_global; lens_apply_preset; lens_apply_defaults; printf "%s" "$MODULES"' </dev/null)
+  assert_eq "user_host workspace tokens" "$out"
+}
+
+test_glob_in_modules_is_literal() {
+  _p_setup
+  mkdir -p "$H/cwd"; : >"$H/cwd/a"; : >"$H/cwd/b"
+  printf 'MODULES="cost *"\nMODULES_REMOVE="*"\nMODULES_ADD="?"\n' >"$H/home/.claude/statusline.conf"
+  out=$(cd "$H/cwd" && env -i PATH="$PATH" HOME="$H/home" CLAUDE_LENS_DIR="$H/lens" TZ=UTC LC_ALL=C \
+    USER=user HOSTNAME=host.example CLAUDE_LENS_NOW=1700000000 NO_COLOR=1 COLUMNS=200 \
+    "$TEST_BASH" "$ROOT/statusline-command.sh" <"$PAYLOAD" 2>"$H/err")
+  assert_eq '~$1.68' "$(printf '%s' "$out" | sed "s|$H/home|~|")"
+  assert_empty "$(cat "$H/err")"
+  assert_eq "cost b|numbers|0" "$(cd "$H/cwd" && _vars 'MODULES="cost a b"
+MODULES_REMOVE="a"')" "globbing must not expand names"
+  assert_eq "cost" "$(cd "$H/cwd" && _vars 'MODULES="cost *"
+MODULES_REMOVE="*"' | cut -d'|' -f1)"
+}
+
+test_remove_every_module() {
+  _p_setup
+  out=$(_p 'MODULES="cost model"
+MODULES_REMOVE="cost model"'); rc=$?
+  assert_status 0 "$rc"
+  assert_eq "" "$out"
+}
+
+test_whitespace_only_modules() {
+  _p_setup
+  out=$(_p 'MODULES="   "'); rc=$?
+  assert_status 0 "$rc"
+  assert_empty "$(cat "$H/err")"
 }
