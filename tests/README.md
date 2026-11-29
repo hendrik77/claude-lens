@@ -5,7 +5,7 @@ Zero-dependency bash tests. Needs `bash`, `jq` and `git`.
 ```sh
 bash tests/run.sh                    # everything
 bash tests/run.sh git-               # only tests whose name contains "git-"
-bash tests/run.sh --suite golden     # or: --suite unit
+bash tests/run.sh --suite golden     # or: --suite unit, --suite installer
 TEST_BASH=/bin/bash bash tests/run.sh   # run the script under another bash
 bash tests/run.sh --bash /bin/bash
 bash tests/bashisms.sh               # bash 3.2 / BSD lint (also run in CI)
@@ -70,6 +70,13 @@ accidental change; a deliberate behaviour change updates them in the same PR.
 with `tests/lib/assert.sh` loaded (`assert_eq`, `assert_ne`, `assert_contains`,
 `assert_not_contains`, `assert_empty`, `assert_status`, `fail`). `ROOT` and
 `TEST_BASH` are exported. `tests/unit/test_runner.sh` tests the harness itself.
+
+## Installer tests
+
+`tests/installer/test_*.sh` use the same `test_*` function convention (and
+`assert.sh`) as the unit tests and run as the `installer` suite. They install
+into a temp `--claude-dir` with a temp `HOME`, using settings files from
+`tests/fixtures/settings/`; the real `~/.claude` is never touched.
 
 ## Bash 3.2 rules for test code
 

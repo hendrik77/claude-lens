@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # claude-lens test runner. Zero dependencies, runs on bash 3.2.
 #
-#   tests/run.sh [--update] [--bash PATH] [--suite unit|golden|all] [FILTER]
+#   tests/run.sh [--update] [--bash PATH] [--suite unit|installer|golden|all] [FILTER]
 #
 #   --update     rewrite expected.* of golden cases from the current output
 #                (cases with an xfail marker are never rewritten)
@@ -86,13 +86,14 @@ result() {
 }
 
 # ── unit tests ─────────────────────────────────────────────────────────────
+# run_unit [DIR]   runs tests/DIR/test_*.sh (default: unit); names start with DIR/
 run_unit() {
-  local f fn name out rc base
-  for f in "$HERE"/unit/test_*.sh; do
+  local f fn name out rc base sub=${1:-unit}
+  for f in "$HERE/$sub"/test_*.sh; do
     [ -e "$f" ] || continue
     base=$(basename "$f")
     for fn in $("$TEST_BASH" "$HERE/lib/unit.sh" --list "$f" 2>/dev/null); do
-      name="unit/$base::$fn"
+      name="$sub/$base::$fn"
       matches "$name" || continue
       out=$("$TEST_BASH" "$HERE/lib/unit.sh" "$f" "$fn" 2>&1)
       rc=$?
@@ -172,7 +173,8 @@ printf 'bash running tests: %s\n' "$BASH_VERSION"
 UNDER_TEST=$("$TEST_BASH" -c 'printf %s "$BASH_VERSION"')
 printf 'bash under test:    %s (%s)\n' "$UNDER_TEST" "$TEST_BASH"
 
-case "$SUITE" in unit|all) run_unit ;; esac
+case "$SUITE" in unit|all) run_unit unit ;; esac
+case "$SUITE" in installer|all) run_unit installer ;; esac
 case "$SUITE" in golden|all) run_golden ;; esac
 
 printf '\n%d passed, %d failed, %d xfail, %d xpass, %d skipped' \
