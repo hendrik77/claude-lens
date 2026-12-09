@@ -60,14 +60,14 @@ PERM_MODE="${PERMISSION_MODE:-$PERM_MODE}"
 # used by context_bar and rate_limit.
 COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
   PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
-  VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT"
+  VERSION FAST_MODE OUTPUT_STYLE ACCOUNT SEPARATOR OK WARN CRIT"
 
 _theme_default() {
   T_USER_HOST="01;32"; T_WORKSPACE="01;34"; T_CWD="01;34"; T_TOKENS="00;33"
   T_GIT=""; T_MODEL=""; T_COST=""; T_SESSION_ID=""; T_SESSION_NAME=""; T_TASKS=""; T_BADGES=""
   T_PERMISSION="0;33"; T_WAITING="0;31"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN=""
   T_DURATION=""; T_API_TIME=""; T_LINES_ADDED="0;32"; T_LINES_REMOVED="0;31"
-  T_VERSION=""; T_FAST_MODE=""; T_OUTPUT_STYLE=""
+  T_VERSION=""; T_FAST_MODE=""; T_OUTPUT_STYLE=""; T_ACCOUNT="0;36"
   T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
 }
 _theme_mono() {
@@ -76,7 +76,7 @@ _theme_mono() {
   T_GIT=""; T_MODEL=""; T_COST=""; T_SESSION_ID="dim"; T_SESSION_NAME=""; T_TASKS=""; T_BADGES=""
   T_PERMISSION="bold"; T_WAITING="bold reverse"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN="dim"
   T_DURATION="dim"; T_API_TIME="dim"; T_LINES_ADDED=""; T_LINES_REMOVED=""
-  T_VERSION="dim"; T_FAST_MODE="bold"; T_OUTPUT_STYLE=""
+  T_VERSION="dim"; T_FAST_MODE="bold"; T_OUTPUT_STYLE=""; T_ACCOUNT="bold"
   T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
 }
 _theme_solarized() {
@@ -87,7 +87,7 @@ _theme_solarized() {
   T_PERMISSION="38;5;136"; T_WAITING="38;5;160"; T_LAST_TOOL="38;5;61"; T_COMPACTION="38;5;166"
   T_LAST_TURN="38;5;244"; T_DURATION="38;5;244"; T_API_TIME="38;5;244"
   T_LINES_ADDED="38;5;64"; T_LINES_REMOVED="38;5;160"
-  T_VERSION="38;5;244"; T_FAST_MODE="38;5;166"; T_OUTPUT_STYLE="38;5;61"
+  T_VERSION="38;5;244"; T_FAST_MODE="38;5;166"; T_OUTPUT_STYLE="38;5;61"; T_ACCOUNT="38;5;37"
   T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
 }
 _theme_nerd_font() {
@@ -173,6 +173,7 @@ icon() {
     model)   g=$'\xef\x8b\x9b' ;;  # nf-fa-microchip
     tokens)  g=$'\xef\x87\x80' ;;  # nf-fa-database
     tasks)   g=$'\xef\x82\xae' ;;  # nf-fa-tasks
+    account) g=$'\xef\x8a\xbd' ;;  # nf-fa-user_circle_o
     *) return 0 ;;
   esac
   printf '%s ' "$g"
@@ -630,6 +631,147 @@ render_workspace_full() {
 render_workspace_compact() {
   [[ -z "$WORKSPACE_DIR" ]] && return
   paint WORKSPACE "$(icon folder)$(basename "$WORKSPACE_DIR")"
+}
+
+# ── account ────────────────────────────────────────────────────────────────
+# Which Claude account is logged in. Claude Code keeps it under .oauthAccount
+# in ~/.claude.json ($CLAUDE_CONFIG_DIR/.claude.json when that is set); the
+# status line payload doesn't carry it. That file can be large, so the parsed
+# result is cached in $LENS_DIR and re-read only when the file changes.
+# ACCOUNT_ALIASES maps an account to your own label and color, see the conf.
+ACCT_EMAIL="" ACCT_ORG="" ACCT_ORG_ID="" ACCT_NAME="" ACCT_BILLING=""
+ACCT_LABEL="" ACCT_COLOR="" ACCT_COLOR_SET=0 _ACCT_LOADED=0
+
+_account_file() {
+  if   [[ -n "${ACCOUNT_FILE:-}" ]];      then printf '%s' "$ACCOUNT_FILE"
+  elif [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then printf '%s' "${CLAUDE_CONFIG_DIR%/}/.claude.json"
+  else                                         printf '%s' "$HOME/.claude.json"
+  fi
+}
+
+_account_load() {
+  (( _ACCT_LOADED )) && return
+  _ACCT_LOADED=1
+  local f stamp cache key line
+  f=$(_account_file)
+  [[ -r "$f" ]] || return
+  stamp=$(stat -c '%Y %s' "$f" 2>/dev/null || stat -f '%m %z' "$f" 2>/dev/null)
+  key="$f $stamp"
+  # one cache per account file, so profiles in other CLAUDE_CONFIG_DIRs don't evict each other
+  cache="$LENS_DIR/account-$(printf '%s' "$f" | cksum | cut -d' ' -f1).cache"
+  if [[ -s "$cache" ]] && IFS= read -r line <"$cache" && [[ "$line" == "$key" ]]; then
+    IFS=$'\x1f' read -r ACCT_EMAIL ACCT_ORG ACCT_ORG_ID ACCT_NAME ACCT_BILLING < <(sed -n 2p "$cache")
+  else
+    line=$(jq -r '.oauthAccount // {} | [.emailAddress, .organizationName,
+             .organizationUuid, .displayName, .billingType]
+           | map(if . == null then "" else tostring end) | join("\u001f")' "$f" 2>/dev/null) || return
+    IFS=$'\x1f' read -r ACCT_EMAIL ACCT_ORG ACCT_ORG_ID ACCT_NAME ACCT_BILLING <<<"$line"
+    if mkdir -p "$LENS_DIR" 2>/dev/null; then
+      ( umask 077; printf '%s\n%s\n' "$key" "$line" >"$cache.$$" && mv -f "$cache.$$" "$cache" ) 2>/dev/null
+    fi
+  fi
+  _account_alias
+}
+
+# First ACCOUNT_ALIASES line whose pattern matches the email, organization
+# name or organization id wins. Line format:  pattern = Label | color
+# Patterns are shell globs (*@work.com); "org:" limits a pattern to the org name.
+_account_alias() {
+  local line pat rest label color field
+  [[ -z "${ACCOUNT_ALIASES:-}" || -z "$ACCT_EMAIL$ACCT_ORG$ACCT_ORG_ID" ]] && return
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    [[ "$line" == *=* ]] || continue
+    pat="${line%%=*}"; rest="${line#*=}"
+    pat="${pat#"${pat%%[![:space:]]*}"}"; pat="${pat%"${pat##*[![:space:]]}"}"
+    [[ -z "$pat" ]] && continue
+    if [[ "$rest" == *"|"* ]]; then label="${rest%%|*}"; color="${rest#*|}"
+    else                            label="$rest"; color=""
+    fi
+    label="${label#"${label%%[![:space:]]*}"}"; label="${label%"${label##*[![:space:]]}"}"
+    color="${color#"${color%%[![:space:]]*}"}"; color="${color%"${color##*[![:space:]]}"}"
+    if [[ "$pat" == org:* ]]; then
+      pat="${pat#org:}"
+      # shellcheck disable=SC2053  # glob match is intended
+      [[ -n "$ACCT_ORG" && "$ACCT_ORG" == $pat ]] || continue
+    else
+      local hit=0
+      for field in "$ACCT_EMAIL" "$ACCT_ORG" "$ACCT_ORG_ID"; do
+        # shellcheck disable=SC2053
+        [[ -n "$field" && "$field" == $pat ]] && { hit=1; break; }
+      done
+      (( hit )) || continue
+    fi
+    ACCT_LABEL="$label"
+    if [[ -n "$color" ]]; then
+      ACCT_COLOR_SET=1
+      if [[ -n "${NO_COLOR:-}" ]]; then ACCT_COLOR=""; else _sgr "$color"; ACCT_COLOR="$REPLY"; fi
+    fi
+    return
+  done <<<"$ACCOUNT_ALIASES"
+}
+
+# Personal accounts get an org named after the user ("…'s Organization");
+# that name says nothing, so it's dropped from the display.
+_account_org() {
+  case "$ACCT_ORG" in
+    *"'s Organization"|*"'s Organisation"|"$ACCT_EMAIL") ;;
+    *) printf '%s' "$ACCT_ORG" ;;
+  esac
+}
+
+_account_paint() {
+  local text; text="$(icon account)$1"
+  if (( ACCT_COLOR_SET )); then
+    if [[ -n "$ACCT_COLOR" ]]; then printf '%s%s%s' "$ACCT_COLOR" "$text" "$C_RESET"
+    else                            printf '%s' "$text"
+    fi
+  else
+    paint ACCOUNT "$text"
+  fi
+}
+
+# _account_text STYLE — label | email | org | email_org | name | user
+_account_text() {
+  local org; org=$(_account_org)
+  case "$1" in
+    org)       printf '%s' "${org:-$ACCT_EMAIL}" ;;
+    email_org) printf '%s' "$ACCT_EMAIL${org:+ · $org}" ;;
+    name)      printf '%s' "${ACCT_NAME:-$ACCT_EMAIL}" ;;
+    user)      printf '%s' "${ACCT_EMAIL%%@*}" ;;
+    *)         printf '%s' "$ACCT_EMAIL" ;;
+  esac
+}
+
+render_account_full() {
+  _account_load
+  if [[ -z "$ACCT_EMAIL$ACCT_ORG" ]]; then
+    [[ -n "${ANTHROPIC_API_KEY:-}" ]] && _account_paint "api key"
+    return
+  fi
+  if [[ -n "$ACCT_LABEL" ]]; then
+    case "${ACCOUNT_FULL:-label_email}" in
+      label) _account_paint "$ACCT_LABEL" ;;
+      *)     _account_paint "$ACCT_LABEL ($ACCT_EMAIL)" ;;
+    esac
+  else
+    case "${ACCOUNT_FULL:-label_email}" in
+      label|label_email) _account_paint "$(_account_text email_org)" ;;
+      *)                 _account_paint "$(_account_text "$ACCOUNT_FULL")" ;;
+    esac
+  fi
+}
+render_account_compact() {
+  _account_load
+  if [[ -z "$ACCT_EMAIL$ACCT_ORG" ]]; then
+    [[ -n "${ANTHROPIC_API_KEY:-}" ]] && _account_paint "api"
+    return
+  fi
+  if [[ -n "$ACCT_LABEL" ]]; then _account_paint "$ACCT_LABEL"; return; fi
+  local text max="${ACCOUNT_MAX:-16}"
+  text=$(_account_text "${ACCOUNT_COMPACT:-user}")
+  (( ${#text} > max )) && text="${text:0:max-1}…"
+  _account_paint "$text"
 }
 
 # ── assembly ───────────────────────────────────────────────────────────────

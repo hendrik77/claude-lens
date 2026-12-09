@@ -1,6 +1,6 @@
 # Status Line Modules Reference
 
-24 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
+25 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
 
 ## Module Table
 
@@ -30,6 +30,7 @@
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
+| `account` | `Work (me@acme.com)` | `Work` | `~/.claude.json` `.oauthAccount` | ✓ file |
 
 Fields verified against a live Claude Code 2.1.332 statusLine payload.
 
@@ -89,7 +90,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `ACCOUNT` (when no alias color is set), `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
@@ -222,6 +223,37 @@ The `cost` module displays `.cost.total_cost_usd` — the **cumulative session c
 - `lines` counts lines Claude added and removed this session; hides while both are 0.
 - `fast_mode` shows only while fast mode is on.
 - `output_style` hides for the `default` style.
+
+## account module
+
+Shows which Claude login is active, so you can tell a private subscription from a work account at a glance. The status line payload doesn't include the account, so the module reads `.oauthAccount` from `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when you keep accounts in separate config dirs; `ACCOUNT_FILE` overrides the path). The parsed values are cached in `~/.claude/lens/` and only re-read when the file changes.
+
+Without an alias, full mode shows the email plus the organization name (`me@acme.com · Acme Corp`); the auto-generated "…'s Organization" of a personal account is left out. Compact mode shows the part before the `@`. If you're not logged in with a Claude account but `ANTHROPIC_API_KEY` is set, it shows `api key`; otherwise it hides.
+
+### ACCOUNT_ALIASES
+
+Give each account your own name and color. One rule per line, `pattern = Label | color`, first match wins:
+
+```bash
+ACCOUNT_ALIASES="
+  me@gmail.com   = Private | green
+  *@acme.com     = Work    | bold blue
+  org:Acme*      = Work    | bold blue
+"
+```
+
+- The pattern is a shell glob, tested against the email, the organization name and the organization id.
+- `org:` limits the pattern to the organization name.
+- The color uses the same words as `COLOR_*` and wins over `COLOR_ACCOUNT`. Leave it out to use the theme color.
+- `#` starts a comment.
+
+With an alias, full mode shows `Work (me@acme.com)` and compact mode shows `Work`.
+
+| Setting | Values | Default |
+|---|---|---|
+| `ACCOUNT_FULL` | `label_email`, `label`, `email`, `email_org`, `org`, `name`, `user` | `label_email` |
+| `ACCOUNT_COMPACT` | `user`, `email`, `org`, `name` (used when no alias matches) | `user` |
+| `ACCOUNT_MAX` | compact length limit without an alias | `16` |
 
 ## Additional payload fields (not yet modules)
 
