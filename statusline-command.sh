@@ -680,7 +680,9 @@ _account_alias() {
   local line pat rest label color field
   [[ -z "${ACCOUNT_ALIASES:-}" || -z "$ACCT_EMAIL$ACCT_ORG$ACCT_ORG_ID" ]] && return
   while IFS= read -r line; do
-    line="${line%%#*}"
+    # "# " starts a comment; a bare # stays so hex colors (#268bd2) work
+    line="${line%%#[[:space:]]*}"
+    [[ "${line#"${line%%[![:space:]]*}"}" == \#* ]] && continue
     [[ "$line" == *=* ]] || continue
     pat="${line%%=*}"; rest="${line#*=}"
     pat="${pat#"${pat%%[![:space:]]*}"}"; pat="${pat%"${pat##*[![:space:]]}"}"

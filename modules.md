@@ -245,7 +245,7 @@ ACCOUNT_ALIASES="
 - The pattern is a shell glob, tested against the email, the organization name and the organization id.
 - `org:` limits the pattern to the organization name.
 - The color uses the same words as `COLOR_*` and wins over `COLOR_ACCOUNT`. Leave it out to use the theme color.
-- `#` starts a comment.
+- `# ` (hash and a space) starts a comment, so hex colors like `#268bd2` still work.
 
 With an alias, full mode shows `Work (me@acme.com)` and compact mode shows `Work`.
 
