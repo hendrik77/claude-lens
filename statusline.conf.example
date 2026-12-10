@@ -26,15 +26,16 @@ RATE_LIMIT_WINDOW=seven_day    # seven_day | five_hour
 LAST_TOOL_MAX=30               # max chars of tool detail in full mode
 
 # Account (which Claude login is active, read from ~/.claude.json)
-ACCOUNT_FULL=label_email       # label_email (Work (me@acme.com)) | label | email | email_org | org | name | user
+ACCOUNT_FULL=icon              # icon (🏢, else the label) | label_email (Work (me@acme.com)) | label | email | email_org | org | name | user
 ACCOUNT_COMPACT=user           # used when no alias matches: user (me) | email | org | name | label_email
 ACCOUNT_MAX=16                 # compact length limit without an alias
-# Aliases: "pattern = Label | color", one per line, first match wins.
+# Aliases: "pattern = Label | color | icon", one per line, first match wins.
 # The pattern is a shell glob matched against email, org name and org id;
-# prefix it with org: to match only the org name. Color is optional.
+# prefix it with org: to match only the org name. Color and icon are optional;
+# an icon is shown on its own, without the color.
 # ACCOUNT_ALIASES="
-#   me@gmail.com   = Private | green
-#   *@acme.com     = Work    | bold blue
+#   me@gmail.com   = Private | green     | 🏠
+#   *@acme.com     = Work    | bold blue | 🏢
 #   org:Acme*      = Work    | bold blue
 # "
 

@@ -30,7 +30,7 @@
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
-| `account` | `Work (me@acme.com)` | `Work` | `~/.claude.json` `.oauthAccount` | ✓ file |
+| `account` | `🏢` or `me@acme.com · Acme` | `🏢` or `me` | `~/.claude.json` `.oauthAccount` | ✓ file |
 
 Fields verified against a live Claude Code 2.1.332 statusLine payload.
 
@@ -232,12 +232,12 @@ Without an alias, full mode shows the email plus the organization name (`me@acme
 
 ### ACCOUNT_ALIASES
 
-Give each account your own name and color. One rule per line, `pattern = Label | color`, first match wins:
+Give each account your own name, color and icon. One rule per line, `pattern = Label | color | icon`, first match wins:
 
 ```bash
 ACCOUNT_ALIASES="
-  me@gmail.com   = Private | green
-  *@acme.com     = Work    | bold blue
+  me@gmail.com   = Private | green     | 🏠
+  *@acme.com     = Work    | bold blue | 🏢
   org:Acme*      = Work    | bold blue
 "
 ```
@@ -247,11 +247,13 @@ ACCOUNT_ALIASES="
 - The color uses the same words as `COLOR_*` and wins over `COLOR_ACCOUNT`. Leave it out to use the theme color.
 - `# ` (hash and a space) starts a comment, so hex colors like `#268bd2` still work.
 
-With an alias, full mode shows `Work (me@acme.com)` and compact mode shows `Work`.
+- The icon is optional. Without one, a label that starts with an emoji (`🏠 Private`) uses that emoji as its icon.
+
+With an alias that has an icon, both modes show just the icon (`🏢`), uncolored, so it takes two columns. Without an icon they show the label. Set `ACCOUNT_FULL=label_email` for `Work (me@acme.com)` or `ACCOUNT_FULL=label` for `Work` in full mode.
 
 | Setting | Values | Default |
 |---|---|---|
-| `ACCOUNT_FULL` | `label_email`, `label`, `email`, `email_org`, `org`, `name`, `user` | `label_email` |
+| `ACCOUNT_FULL` | `icon`, `label_email`, `label`, `email`, `email_org`, `org`, `name`, `user` | `icon` |
 | `ACCOUNT_COMPACT` | `user`, `email`, `org`, `name` (used when no alias matches) | `user` |
 | `ACCOUNT_MAX` | compact length limit without an alias | `16` |
 

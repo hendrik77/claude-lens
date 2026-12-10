@@ -640,7 +640,7 @@ render_workspace_compact() {
 # result is cached in $LENS_DIR and re-read only when the file changes.
 # ACCOUNT_ALIASES maps an account to your own label and color, see the conf.
 ACCT_EMAIL="" ACCT_ORG="" ACCT_ORG_ID="" ACCT_NAME="" ACCT_BILLING=""
-ACCT_LABEL="" ACCT_COLOR="" ACCT_COLOR_SET=0 _ACCT_LOADED=0
+ACCT_LABEL="" ACCT_ICON="" ACCT_COLOR="" ACCT_COLOR_SET=0 _ACCT_LOADED=0
 
 _account_file() {
   if   [[ -n "${ACCOUNT_FILE:-}" ]];      then printf '%s' "$ACCOUNT_FILE"
@@ -677,7 +677,7 @@ _account_load() {
 # name or organization id wins. Line format:  pattern = Label | color
 # Patterns are shell globs (*@work.com); "org:" limits a pattern to the org name.
 _account_alias() {
-  local line pat rest label color field
+  local line pat rest label color icon field
   [[ -z "${ACCOUNT_ALIASES:-}" || -z "$ACCT_EMAIL$ACCT_ORG$ACCT_ORG_ID" ]] && return
   while IFS= read -r line; do
     # "# " starts a comment; a bare # stays so hex colors (#268bd2) work
@@ -687,11 +687,14 @@ _account_alias() {
     pat="${line%%=*}"; rest="${line#*=}"
     pat="${pat#"${pat%%[![:space:]]*}"}"; pat="${pat%"${pat##*[![:space:]]}"}"
     [[ -z "$pat" ]] && continue
-    if [[ "$rest" == *"|"* ]]; then label="${rest%%|*}"; color="${rest#*|}"
-    else                            label="$rest"; color=""
+    label="${rest%%|*}"; color=""; icon=""
+    if [[ "$rest" == *"|"* ]]; then
+      color="${rest#*|}"
+      if [[ "$color" == *"|"* ]]; then icon="${color#*|}"; color="${color%%|*}"; fi
     fi
     label="${label#"${label%%[![:space:]]*}"}"; label="${label%"${label##*[![:space:]]}"}"
     color="${color#"${color%%[![:space:]]*}"}"; color="${color%"${color##*[![:space:]]}"}"
+    icon="${icon#"${icon%%[![:space:]]*}"}"; icon="${icon%"${icon##*[![:space:]]}"}"
     if [[ "$pat" == org:* ]]; then
       pat="${pat#org:}"
       # shellcheck disable=SC2053  # glob match is intended
@@ -705,6 +708,11 @@ _account_alias() {
       (( hit )) || continue
     fi
     ACCT_LABEL="$label"
+    # No icon field: a label that starts with an emoji ("🏠 Privat") lends it
+    if [[ -z "$icon" && "$label" == *" "* && "${label%% *}" == *[![:ascii:]]* ]]; then
+      icon="${label%% *}"
+    fi
+    ACCT_ICON="$icon"
     if [[ -n "$color" ]]; then
       ACCT_COLOR_SET=1
       if [[ -n "${NO_COLOR:-}" ]]; then ACCT_COLOR=""; else _sgr "$color"; ACCT_COLOR="$REPLY"; fi
@@ -752,13 +760,16 @@ render_account_full() {
     return
   fi
   if [[ -n "$ACCT_LABEL" ]]; then
-    case "${ACCOUNT_FULL:-label_email}" in
+    case "${ACCOUNT_FULL:-icon}" in
+      icon)  if [[ -n "$ACCT_ICON" ]]; then printf '%s' "$ACCT_ICON"
+             else _account_paint "$ACCT_LABEL"
+             fi ;;
       label) _account_paint "$ACCT_LABEL" ;;
       *)     _account_paint "$ACCT_LABEL ($ACCT_EMAIL)" ;;
     esac
   else
-    case "${ACCOUNT_FULL:-label_email}" in
-      label|label_email) _account_paint "$(_account_text email_org)" ;;
+    case "${ACCOUNT_FULL:-icon}" in
+      icon|label|label_email) _account_paint "$(_account_text email_org)" ;;
       *)                 _account_paint "$(_account_text "$ACCOUNT_FULL")" ;;
     esac
   fi
@@ -769,6 +780,7 @@ render_account_compact() {
     [[ -n "${ANTHROPIC_API_KEY:-}" ]] && _account_paint "api"
     return
   fi
+  if [[ -n "$ACCT_ICON" ]];  then printf '%s' "$ACCT_ICON"; return; fi
   if [[ -n "$ACCT_LABEL" ]]; then _account_paint "$ACCT_LABEL"; return; fi
   local text max="${ACCOUNT_MAX:-16}"
   text=$(_account_text "${ACCOUNT_COMPACT:-user}")
