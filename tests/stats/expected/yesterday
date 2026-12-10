@@ -1,0 +1,13 @@
+claude-lens stats: yesterday (2023-11-13)
+
+  Sessions        1
+  Turns           1
+  Tool calls      2
+    Bash          1
+    Read          1
+  Failures        0
+  Compactions     0
+  Active time     30s
+  Avg turn        30s
+  Longest turn    30s
+  Cost            $1.00

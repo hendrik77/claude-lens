@@ -4,9 +4,11 @@
     "UserPromptSubmit":  [{ "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "PreToolUse":        [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "PostToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
+    "PostToolUseFailure": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "PermissionRequest": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "Notification":      [{ "matcher": "permission_prompt", "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "PreCompact":        [{ "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
+    "SessionEnd":        [{ "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }],
     "Stop":              [{ "hooks": [{ "type": "command", "command": "bash ~/.claude/lens-hook.sh" }] }]
   }
 }

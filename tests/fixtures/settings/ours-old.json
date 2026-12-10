@@ -1,0 +1,4 @@
+{
+  "statusLine": { "type": "command", "command": "bash ~/.claude/statusline-command.sh", "padding": 1, "refreshInterval": 10 },
+  "includeCoAuthoredBy": false
+}

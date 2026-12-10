@@ -1,0 +1,2 @@
+MODULES="git"
+THEME=nerd-font

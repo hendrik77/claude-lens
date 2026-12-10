@@ -1,0 +1,5 @@
+MODULES="account"
+ACCOUNT_ALIASES="
+  me@gmail.com = Private | #268bd2
+"
+ACCOUNT_FULL=label_email

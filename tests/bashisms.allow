@@ -1,0 +1,2 @@
+# Known bashisms in v1.0 runtime files, allowed until T1 removes them.
+# Format: file@@line text (trimmed)  # reason. Delete the entry when fixed.

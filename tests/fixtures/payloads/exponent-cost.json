@@ -1,0 +1,7 @@
+{
+  "session_id": "exp-0001",
+  "cwd": "/work/demo/app",
+  "model": { "id": "claude-sonnet-4-6" },
+  "cost": { "total_cost_usd": 1e-05, "total_duration_ms": 1500, "total_api_duration_ms": 1000 },
+  "context_window": { "total_input_tokens": 1.5e3, "context_window_size": 2e5 }
+}
