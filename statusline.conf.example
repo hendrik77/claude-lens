@@ -3,7 +3,7 @@
 
 # Ordered list of active modules (space-separated, use _ not -)
 # cwd is an alternative to workspace — shows current dir instead of project root
-# More modules: session_name duration api_time lines version fast_mode output_style context_bar cwd
+# More modules: account session_name duration api_time lines version fast_mode output_style context_bar cwd
 MODULES="user_host workspace git model tokens cost session_id rate_limit badges tasks"
 # Hook-fed modules (need lens-hook.sh + hooks.json, see README):
 #   last_tool waiting compaction last_turn permission tasks
@@ -24,6 +24,19 @@ CONTEXT_BAR_COMPACT=percent    # percent (45%) | bar (▓▓░░ no label)
 TOKENS_COMPACT=numbers         # numbers (12k/200k) | percent (45%)
 RATE_LIMIT_WINDOW=seven_day    # seven_day | five_hour
 LAST_TOOL_MAX=30               # max chars of tool detail in full mode
+
+# Account (which Claude login is active, read from ~/.claude.json)
+ACCOUNT_FULL=label_email       # label_email (Work (me@acme.com)) | label | email | email_org | org | name | user
+ACCOUNT_COMPACT=user           # used when no alias matches: user (me) | email | org | name | label_email
+ACCOUNT_MAX=16                 # compact length limit without an alias
+# Aliases: "pattern = Label | color", one per line, first match wins.
+# The pattern is a shell glob matched against email, org name and org id;
+# prefix it with org: to match only the org name. Color is optional.
+# ACCOUNT_ALIASES="
+#   me@gmail.com   = Private | green
+#   *@acme.com     = Work    | bold blue
+#   org:Acme*      = Work    | bold blue
+# "
 
 # Appearance
 THEME=default                  # default | mono | solarized | nerd-font (needs a Nerd Font)
@@ -54,6 +67,7 @@ THEME=default                  # default | mono | solarized | nerd-font (needs a
 # COLOR_WAITING="red"
 # COLOR_LINES_ADDED="green"
 # COLOR_LINES_REMOVED="red"
+# COLOR_ACCOUNT="cyan"         # account without an alias color
 # Also: SESSION_NAME LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME VERSION FAST_MODE OUTPUT_STYLE
 # COLOR_SEPARATOR="dim"
 # COLOR_OK="green"             # bar below BAR_WARN

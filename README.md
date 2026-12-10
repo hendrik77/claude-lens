@@ -34,6 +34,7 @@ user@host | myproject | main | sonnet | 89k/400k | $1.68 | 51%w | 🔥🤔
 | `compaction` | `2 compactions` | `⟲2` (hook) |
 | `last_turn` | `last turn 4m ago` | `4m ago` (hook) |
 | `permission` | `plan mode` | `plan` (hook) |
+| `account` | `Work (me@acme.com)` | `Work` (your alias, own color) |
 
 Modules marked (hook) need the optional hook from step 5.
 
