@@ -5,7 +5,10 @@
 PV_ESC=$(printf '\033')
 
 setup() {
-  T=$(mktemp -d "${TMPDIR:-/tmp}/lens.XXXXXX") || exit 1
+  # /tmp with symlinks resolved: macOS TMPDIR is long (the 60-column goldens
+  # would compact) and sits under /var -> /private/var (the @PWD@ swap misses).
+  T=$(mktemp -d /tmp/lens.XXXXXX) || exit 1
+  T=$(cd -P "$T" && pwd) || exit 1
   trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/home/.claude" "$T/tmp" "$T/proj"
   PV="$ROOT/bin/claude-lens-preview"

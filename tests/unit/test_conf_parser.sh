@@ -4,7 +4,10 @@
 # hostile-file cases. The canary and escape tests are release blockers.
 
 _cp_setup() {
-  H=$(mktemp -d "${TMPDIR:-/tmp}/lens.XXXXXX") || exit 1
+  # /tmp, not $TMPDIR: macOS TMPDIR is long enough to push the canary values
+  # past the 32-character text limit, and its /var is a symlink to /private/var.
+  H=$(mktemp -d /tmp/lens.XXXXXX) || exit 1
+  H=$(cd -P "$H" && pwd) || exit 1
   trap 'rm -rf "$H"' EXIT
   P=$H/proj
   mkdir -p "$H/home/.claude" "$H/lens" "$P/.claude"

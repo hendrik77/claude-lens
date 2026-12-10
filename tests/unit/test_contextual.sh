@@ -157,8 +157,8 @@ test_alerts_edges() {
   assert_empty "$(_r 'MODULES="alerts"' "$f ." '{"turn_started_at":1699999881,"turn_ended_at":0}')"
   assert_eq "7d 80%" "$(_r 'MODULES="alerts"' '.rate_limits.five_hour.used_percentage=10|.rate_limits.seven_day.used_percentage=80')"
   assert_empty "$(_r 'MODULES="alerts"' '.rate_limits.five_hour.used_percentage=10|.rate_limits.seven_day.used_percentage=79')"
-  assert_eq "cache 1m" "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":true,\"expires_at\":1700000060}")"
-  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":true,\"expires_at\":1700000061}")"
+  assert_eq "cache 1m" "$(_r 'MODULES="alerts"' "$f .prompt_cache.warm=true|.prompt_cache.expires_at=1700000060")"
+  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache.warm=true|.prompt_cache.expires_at=1700000061")"
 }
 test_alerts_idle_turn_not_alerted() {
   _c_setup
@@ -172,8 +172,8 @@ test_alerts_max_of_windows() {
 test_alerts_cache_cold_or_expired_not_alerted() {
   _c_setup
   local f='.rate_limits.five_hour.used_percentage=10|.rate_limits.seven_day.used_percentage=10|'
-  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":false,\"expires_at\":1700000030}")"
-  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":true,\"expires_at\":1699999999}")"
+  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache.warm=false|.prompt_cache.expires_at=1700000030")"
+  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache.warm=true|.prompt_cache.expires_at=1699999999")"
 }
 test_alerts_custom_thresholds_and_off() {
   _c_setup
@@ -281,7 +281,7 @@ test_cache_clock_skew_expired_is_cold_not_negative() {
 test_alerts_clock_skew_no_negative() {
   _c_setup
   local f='.rate_limits.five_hour.used_percentage=10|.rate_limits.seven_day.used_percentage=10|'
-  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache={\"warm\":true,\"expires_at\":1699990000}")"
+  assert_empty "$(_r 'MODULES="alerts"' "$f .prompt_cache.warm=true|.prompt_cache.expires_at=1699990000")"
   # turn started "in the future": negative age is never alerted
   assert_empty "$(_r 'MODULES="alerts"' "$f ." '{"turn_started_at":1700009999,"turn_ended_at":0}')"
 }
