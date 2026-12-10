@@ -5,10 +5,10 @@
 PV_ESC=$(printf '\033')
 
 setup() {
-  # /tmp with symlinks resolved: macOS TMPDIR is long (the 60-column goldens
-  # would compact) and sits under /var -> /private/var (the @PWD@ swap misses).
+  # /tmp, not $TMPDIR: macOS TMPDIR is long enough to make the 60-column
+  # goldens compact. PWD is passed through env -i below so the logical path
+  # (/tmp, not /private/tmp) is rendered, as on Linux.
   T=$(mktemp -d /tmp/lens.XXXXXX) || exit 1
-  T=$(cd -P "$T" && pwd) || exit 1
   trap 'rm -rf "$T"' EXIT
   mkdir -p "$T/home/.claude" "$T/tmp" "$T/proj"
   PV="$ROOT/bin/claude-lens-preview"
@@ -21,7 +21,7 @@ setup() {
 
 # run_pv ARGS... : runs in a non-git directory with a fixed environment
 run_pv() {
-  OUT=$(cd "$T/proj" && env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" LC_ALL="$PV_LOC" \
+  OUT=$(cd "$T/proj" && env -i PATH="$PATH" PWD="$T/proj" HOME="$T/home" TMPDIR="$T/tmp" LC_ALL="$PV_LOC" \
     USER=user HOSTNAME=host.example ${PV_ENV:+"$PV_ENV"} \
     "${TEST_BASH:-bash}" "$PV" "$@" 2>"$T/err")
   RC=$?

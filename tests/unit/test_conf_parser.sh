@@ -5,9 +5,8 @@
 
 _cp_setup() {
   # /tmp, not $TMPDIR: macOS TMPDIR is long enough to push the canary values
-  # past the 32-character text limit, and its /var is a symlink to /private/var.
+  # past the 32-character text limit (don't resolve it to /private/tmp either).
   H=$(mktemp -d /tmp/lens.XXXXXX) || exit 1
-  H=$(cd -P "$H" && pwd) || exit 1
   trap 'rm -rf "$H"' EXIT
   P=$H/proj
   mkdir -p "$H/home/.claude" "$H/lens" "$P/.claude"
