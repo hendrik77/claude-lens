@@ -16,6 +16,7 @@ Stats release. Everything here is opt-in, and default output is unchanged.
 - `claude-lens stats [today|yesterday|week|month|YYYY-MM-DD] [--json]` shows sessions, turns, the top 5 tools, failures, compactions, active time, average and longest turn, and cost. Sessions that run past midnight are split per day. Turn logging on or off with `--enable` and `--disable [--purge]`. `--disable` keeps the logs in `stats.off/`.
 - `usage` can show today's cost across all sessions (`COST_SCOPE=day`, e.g. `~$2.30 today`) and colour it against `COST_DAILY_BUDGET` at `COST_BUDGET_WARN`/`COST_BUDGET_CRIT` percent (80/100). This needs stats on, and it falls back to the session cost otherwise.
 - `install.sh --stats` / `--no-stats`.
+- `account` module (merged from main): shows which Claude login is active, read from `.oauthAccount` in `~/.claude.json`, with `ACCOUNT_FULL`/`ACCOUNT_COMPACT`/`ACCOUNT_MAX`, `ACCOUNT_ALIASES` (label, colour, icon per account), the `ACCOUNT` colour role and an `ANTHROPIC_API_KEY` fallback. It caches the parsed file in `$CLAUDE_LENS_CACHE`, so a cache hit forks nothing.
 
 ### Changed
 - `hooks.json` also wires `SessionEnd` and `PostToolUseFailure`.

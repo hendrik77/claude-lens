@@ -1,6 +1,6 @@
 # Status Line Modules Reference
 
-24 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
+25 available modules. Enable any combination in `statusline.conf` via the `MODULES=` line.
 
 ## Module Table
 
@@ -33,6 +33,7 @@
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
 | `alerts` | `ctx 85% · turn 4m · 5h 91% · cache 40s` | same | `.context_window`, `.rate_limits.*`, `.cost`, `.prompt_cache.*`, hook turn state | ✓ derived |
 | `cache` | `cache 4m` / `cache cold` | `c 4m` / `c cold` | `.prompt_cache.warm`, `.prompt_cache.expires_at` | ✓ needs `refreshInterval` |
+| `account` | `🏢` or `me@acme.com · Acme` | `🏢` or `me` | `~/.claude.json` `.oauthAccount` | ✓ file |
 
 Fields verified against a live Claude Code 2.1.332 statusLine payload.
 
@@ -133,7 +134,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `CACHE` (the `cache` module), `SEPARATOR`, `GIT_DIRTY` (marker and ahead/behind of `git`; falls back to `GIT`), plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar`, `rate_limit`, `usage` and `cost` with thresholds; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `CACHE` (the `cache` module), `ACCOUNT` (the `account` module, when no alias color is set), `SEPARATOR`, `GIT_DIRTY` (marker and ahead/behind of `git`; falls back to `GIT`), plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar`, `rate_limit`, `usage` and `cost` with thresholds; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
@@ -356,7 +357,7 @@ Opt in with `PROJECT_CONFIG=1` in the **global** `~/.claude/statusline.conf` (de
 
 These files are **not run as bash**. They are parsed line by line: `KEY=value`, `KEY="value"` or `KEY='value'` (optionally after `export`), `#` comments, CRLF fine. `$(...)`, backticks and `$VAR` stay literal text. Only the first 200 lines are read; the file must be a regular file (no symlink, FIFO or device). Control characters are removed from values and a value that does not fit its type is ignored.
 
-Allowed keys: `MODULES`, `MODULES_ADD`, `MODULES_REMOVE`, `PRESET`, `SEPARATOR`, `MAX_WIDTH`, `SECOND_LINE_BREAK`, the `*_COMPACT`/`MODEL_FULL`/`*_MAX` options, `THEME`, `ICONS`, `NO_EMOJI`, `BAR_FILLED`, `BAR_EMPTY` and `COLOR_<ROLE>` except `PERMISSION`, `WAITING`, `OK`, `WARN`, `CRIT`. Not allowed: `PROJECT_CONFIG`, `BAR_WARN`, `BAR_CRIT`, `COST_WARN`, `COST_CRIT`, `COST_SCOPE`, `COST_DAILY_BUDGET`, `COST_BUDGET_*`, `RATE_WARN`, `RATE_CRIT`, `*_SHOW_AT`, `ALERT_*`, `CLAUDE_LENS_*`, anything ending `_DIR`/`_PATH`/`_FILE`, `GIT_CACHE_*`, `STATS_*`, custom `render_*` functions and any key not in this list. A project `MODULES` is deduplicated and limited to 32 entries, and it cannot hide `permission`, `waiting` or `alerts`: if your effective list (default, preset and your own config, including your `MODULES_ADD`/`MODULES_REMOVE`) has them, they are appended again when a project file drops them. A project `MODULES_ADD`/`MODULES_REMOVE` replaces yours rather than adding to it. Enable the feature only for repositories you are willing to let restyle your status line. See `docs/adr/0004-config-layering-and-trust.md`.
+Allowed keys: `MODULES`, `MODULES_ADD`, `MODULES_REMOVE`, `PRESET`, `SEPARATOR`, `MAX_WIDTH`, `SECOND_LINE_BREAK`, the `*_COMPACT`/`MODEL_FULL`/`*_MAX` options, `ACCOUNT_FULL`, `THEME`, `ICONS`, `NO_EMOJI`, `BAR_FILLED`, `BAR_EMPTY` and `COLOR_<ROLE>` except `PERMISSION`, `WAITING`, `OK`, `WARN`, `CRIT`. Not allowed: `PROJECT_CONFIG`, `BAR_WARN`, `BAR_CRIT`, `COST_WARN`, `COST_CRIT`, `COST_SCOPE`, `COST_DAILY_BUDGET`, `COST_BUDGET_*`, `RATE_WARN`, `RATE_CRIT`, `*_SHOW_AT`, `ALERT_*`, `CLAUDE_LENS_*`, `ACCOUNT_ALIASES` (identities stay in your global config), anything ending `_DIR`/`_PATH`/`_FILE` (so `ACCOUNT_FILE` too), `GIT_CACHE_*`, `STATS_*`, custom `render_*` functions and any key not in this list. A project `MODULES` is deduplicated and limited to 32 entries, and it cannot hide `permission`, `waiting` or `alerts`: if your effective list (default, preset and your own config, including your `MODULES_ADD`/`MODULES_REMOVE`) has them, they are appended again when a project file drops them. A project `MODULES_ADD`/`MODULES_REMOVE` replaces yours rather than adding to it. Enable the feature only for repositories you are willing to let restyle your status line. See `docs/adr/0004-config-layering-and-trust.md`.
 
 ## Environment variables for tests and tools
 
@@ -370,6 +371,39 @@ Allowed keys: `MODULES`, `MODULES_ADD`, `MODULES_REMOVE`, `PRESET`, `SEPARATOR`,
 | `NO_COLOR` | Any value disables all color, in the environment or in the config | unset |
 
 `statusline-command.sh` can be sourced as a library (it prints and reads nothing until `main` is called; it runs `main` only when executed), which is how the tests and the preview tool use it.
+
+## account module
+
+Shows which Claude login is active, so you can tell a private subscription from a work account at a glance. The status line payload doesn't include the account, so the module reads `.oauthAccount` from `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when you keep accounts in separate config dirs; `ACCOUNT_FILE` overrides the path). The parsed values are cached in the lens cache directory (`~/.claude/lens/cache`, see `CLAUDE_LENS_CACHE`) and only re-read when the file is newer than the cache.
+
+Without an alias, full mode shows the email plus the organization name (`me@acme.com · Acme Corp`); the auto-generated "…'s Organization" of a personal account is left out. Compact mode shows the part before the `@`. If you're not logged in with a Claude account but `ANTHROPIC_API_KEY` is set, it shows `api key`; otherwise it hides.
+
+### ACCOUNT_ALIASES
+
+Give each account your own name, color and icon. One rule per line, `pattern = Label | color | icon`, first match wins:
+
+```bash
+ACCOUNT_ALIASES="
+  me@gmail.com   = Private | green     | 🏠
+  *@acme.com     = Work    | bold blue | 🏢
+  org:Acme*      = Work    | bold blue
+"
+```
+
+- The pattern is a shell glob, tested against the email, the organization name and the organization id.
+- `org:` limits the pattern to the organization name.
+- The color uses the same words as `COLOR_*` and wins over `COLOR_ACCOUNT`. Leave it out to use the theme color.
+- `# ` (hash and a space) starts a comment, so hex colors like `#268bd2` still work.
+
+- The icon is optional. Without one, a label that starts with an emoji (`🏠 Private`) uses that emoji as its icon.
+
+With an alias that has an icon, both modes show just the icon (`🏢`), uncolored, so it takes two columns. Without an icon they show the label. Set `ACCOUNT_FULL=label_email` for `Work (me@acme.com)` or `ACCOUNT_FULL=label` for `Work` in full mode.
+
+| Setting | Values | Default |
+|---|---|---|
+| `ACCOUNT_FULL` | `icon`, `label_email`, `label`, `email`, `email_org`, `org`, `name`, `user` | `icon` |
+| `ACCOUNT_COMPACT` | `user`, `email`, `org`, `name` (used when no alias matches) | `user` |
+| `ACCOUNT_MAX` | compact length limit without an alias | `16` |
 
 ## Additional payload fields (not yet modules)
 

@@ -41,7 +41,7 @@ _RE_FAMILY='claude-([a-z]*)-(.*)$'
 COLOR_ROLES="USER_HOST WORKSPACE CWD GIT MODEL TOKENS COST SESSION_ID SESSION_NAME TASKS BADGES
   PERMISSION WAITING LAST_TOOL COMPACTION LAST_TURN DURATION API_TIME LINES_ADDED LINES_REMOVED
   VERSION FAST_MODE OUTPUT_STYLE SEPARATOR OK WARN CRIT
-  GIT_DIRTY CACHE"
+  GIT_DIRTY CACHE ACCOUNT"
 # <<< lens:color-roles
 
 # Settings table, one "KEY|type|project_ok" line per key. Types: modules,
@@ -105,6 +105,11 @@ CONF_SCHEMA+=$'GIT_DIRTY_SYMBOL|text|1\n'
 CONF_SCHEMA+=$'GIT_AHEAD_SYMBOL|text|1\n'
 CONF_SCHEMA+=$'GIT_BEHIND_SYMBOL|text|1\n'
 CONF_SCHEMA+=$'GIT_BRANCH_MAX|int|1\n'
+CONF_SCHEMA+=$'ACCOUNT_FULL|enum:icon,label_email,label,email,email_org,org,name,user|1\n'
+CONF_SCHEMA+=$'ACCOUNT_COMPACT|enum:user,email,org,name,email_org,label_email|1\n'
+CONF_SCHEMA+=$'ACCOUNT_MAX|int|1\n'
+CONF_SCHEMA+=$'ACCOUNT_ALIASES|text|0\n'
+CONF_SCHEMA+=$'ACCOUNT_FILE|text|0\n'
 # <<< lens:conf-schema
 
 # _schema_lookup KEY -> SCHEMA_TYPE, SCHEMA_PROJECT; status 1 if KEY is unknown
@@ -350,6 +355,7 @@ _icon() {
     model)   REPLY=$'\xef\x8b\x9b ' ;;  # nf-fa-microchip
     tokens)  REPLY=$'\xef\x87\x80 ' ;;  # nf-fa-database
     tasks)   REPLY=$'\xef\x82\xae ' ;;  # nf-fa-tasks
+    account) REPLY=$'\xef\x8a\xbd ' ;;  # nf-fa-user_circle_o
   esac
 }
 
@@ -391,7 +397,7 @@ _theme_default() {
   T_PERMISSION="0;33"; T_WAITING="0;31"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN=""
   T_DURATION=""; T_API_TIME=""; T_LINES_ADDED="0;32"; T_LINES_REMOVED="0;31"
   T_VERSION=""; T_FAST_MODE=""; T_OUTPUT_STYLE=""
-  T_CACHE="dim"; T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
+  T_CACHE="dim"; T_ACCOUNT="0;36"; T_SEPARATOR=""; T_OK="0;32"; T_WARN="0;33"; T_CRIT="0;31"
 }
 _theme_mono() {
   # No colors; bars use attributes so the warning levels stay visible.
@@ -400,7 +406,7 @@ _theme_mono() {
   T_PERMISSION="bold"; T_WAITING="bold reverse"; T_LAST_TOOL=""; T_COMPACTION=""; T_LAST_TURN="dim"
   T_DURATION="dim"; T_API_TIME="dim"; T_LINES_ADDED=""; T_LINES_REMOVED=""
   T_VERSION="dim"; T_FAST_MODE="bold"; T_OUTPUT_STYLE=""
-  T_CACHE="dim"; T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
+  T_CACHE="dim"; T_ACCOUNT="bold"; T_SEPARATOR="dim"; T_OK=""; T_WARN="bold"; T_CRIT="bold reverse"
 }
 _theme_solarized() {
   # Solarized accents (256-color approximations, readable on dark and light)
@@ -411,7 +417,7 @@ _theme_solarized() {
   T_LAST_TURN="38;5;244"; T_DURATION="38;5;244"; T_API_TIME="38;5;244"
   T_LINES_ADDED="38;5;64"; T_LINES_REMOVED="38;5;160"
   T_VERSION="38;5;244"; T_FAST_MODE="38;5;166"; T_OUTPUT_STYLE="38;5;61"
-  T_CACHE="38;5;244"; T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
+  T_CACHE="38;5;244"; T_ACCOUNT="38;5;37"; T_SEPARATOR="38;5;240"; T_OK="38;5;64"; T_WARN="38;5;136"; T_CRIT="38;5;160"
 }
 _theme_nerd_font() {
   # Default colors plus Nerd Font icons and solid bars (needs a Nerd Font)
@@ -1359,6 +1365,185 @@ _mod_cache_compact() {
   esac
 }
 
+# ── account ────────────────────────────────────────────────────────────────
+# Which Claude account is logged in. Claude Code keeps it under .oauthAccount
+# in ~/.claude.json ($CLAUDE_CONFIG_DIR/.claude.json when that is set); the
+# status line payload doesn't carry it. That file can be large, so the parsed
+# result is cached in $LENS_CACHE and re-read only when the file is newer than
+# the cache (`-nt` is a builtin; a cache hit forks nothing). ACCOUNT_ALIASES
+# maps an account to your own label, color and icon, see the conf.
+ACCT_EMAIL="" ACCT_ORG="" ACCT_ORG_ID="" ACCT_NAME="" ACCT_BILLING=""
+ACCT_LABEL="" ACCT_ICON="" ACCT_COLOR="" ACCT_COLOR_SET=0 _ACCT_LOADED=0
+
+# _account_file -> REPLY
+_account_file() {
+  if   [[ -n "${ACCOUNT_FILE:-}" ]];      then REPLY=$ACCOUNT_FILE
+  elif [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then REPLY="${CLAUDE_CONFIG_DIR%/}/.claude.json"
+  else                                         REPLY="$HOME/.claude.json"
+  fi
+}
+
+_account_load() {
+  (( _ACCT_LOADED )) && return 0
+  _ACCT_LOADED=1
+  ACCT_EMAIL="" ACCT_ORG="" ACCT_ORG_ID="" ACCT_NAME="" ACCT_BILLING=""
+  ACCT_LABEL="" ACCT_ICON="" ACCT_COLOR="" ACCT_COLOR_SET=0
+  local f cache key line="" tmp
+  _account_file; f=$REPLY
+  [[ -r "$f" ]] || return 0
+  # One cache per account file (path squeezed into a file name; the path is
+  # also stored in the cache and checked), so profiles don't evict each other.
+  key=${f//[!A-Za-z0-9]/_}
+  (( ${#key} > 100 )) && key=${key:${#key}-100}
+  cache="$LENS_CACHE/account-$key"
+  # Strictly newer: with whole-second timestamps an equal time counts as stale.
+  if [[ "$cache" -nt "$f" ]] && {
+       IFS= read -r key
+       IFS= read -r line
+     } <"$cache" 2>/dev/null && [[ "$key" == "v1 $f" ]]; then
+    IFS=$'\x1f' read -r ACCT_EMAIL ACCT_ORG ACCT_ORG_ID ACCT_NAME ACCT_BILLING <<<"$line"
+  else
+    line=$(jq -r '.oauthAccount // {} | [.emailAddress, .organizationName,
+             .organizationUuid, .displayName, .billingType]
+           | map(if . == null then "" else tostring end | gsub("[\u0000-\u001f]"; " "))
+           | join("\u001f")' "$f" 2>/dev/null) || return 0
+    IFS=$'\x1f' read -r ACCT_EMAIL ACCT_ORG ACCT_ORG_ID ACCT_NAME ACCT_BILLING <<<"$line"
+    if [[ -d "$LENS_CACHE" ]] || mkdir -p "$LENS_CACHE" 2>/dev/null; then
+      if tmp=$(mktemp "$LENS_CACHE/.account.XXXXXX" 2>/dev/null); then
+        { printf 'v1 %s\n%s\n' "$f" "$line" >"$tmp" && mv -f "$tmp" "$cache"; } 2>/dev/null ||
+          rm -f "$tmp" 2>/dev/null
+      fi
+    fi
+  fi
+  _account_alias
+}
+
+# First ACCOUNT_ALIASES line whose pattern matches the email, organization
+# name or organization id wins. Line format:  pattern = Label | color | icon
+# Patterns are shell globs (*@work.com); "org:" limits a pattern to the org name.
+_account_alias() {
+  local line pat rest label color icon field hit
+  [[ -z "${ACCOUNT_ALIASES:-}" || -z "$ACCT_EMAIL$ACCT_ORG$ACCT_ORG_ID" ]] && return 0
+  while IFS= read -r line; do
+    # "# " starts a comment; a bare # stays so hex colors (#268bd2) work
+    line="${line%%#[[:space:]]*}"
+    [[ "${line#"${line%%[![:space:]]*}"}" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    pat="${line%%=*}"; rest="${line#*=}"
+    pat="${pat#"${pat%%[![:space:]]*}"}"; pat="${pat%"${pat##*[![:space:]]}"}"
+    [[ -z "$pat" ]] && continue
+    label="${rest%%|*}"; color=""; icon=""
+    if [[ "$rest" == *"|"* ]]; then
+      color="${rest#*|}"
+      if [[ "$color" == *"|"* ]]; then icon="${color#*|}"; color="${color%%|*}"; fi
+    fi
+    label="${label#"${label%%[![:space:]]*}"}"; label="${label%"${label##*[![:space:]]}"}"
+    color="${color#"${color%%[![:space:]]*}"}"; color="${color%"${color##*[![:space:]]}"}"
+    icon="${icon#"${icon%%[![:space:]]*}"}"; icon="${icon%"${icon##*[![:space:]]}"}"
+    if [[ "$pat" == org:* ]]; then
+      pat="${pat#org:}"
+      # shellcheck disable=SC2053  # glob match is intended
+      [[ -n "$ACCT_ORG" && "$ACCT_ORG" == $pat ]] || continue
+    else
+      hit=0
+      for field in "$ACCT_EMAIL" "$ACCT_ORG" "$ACCT_ORG_ID"; do
+        # shellcheck disable=SC2053
+        [[ -n "$field" && "$field" == $pat ]] && { hit=1; break; }
+      done
+      (( hit )) || continue
+    fi
+    ACCT_LABEL="$label"
+    # No icon field: a label that starts with an emoji ("🏠 Privat") lends it
+    if [[ -z "$icon" && "$label" == *" "* && "${label%% *}" == *[!\ -~]* ]]; then
+      icon="${label%% *}"
+    fi
+    ACCT_ICON="$icon"
+    if [[ -n "$color" ]]; then
+      ACCT_COLOR_SET=1
+      if [[ -n "${NO_COLOR:-}" ]]; then ACCT_COLOR=""; else _sgr "$color"; ACCT_COLOR=$REPLY; fi
+    fi
+    return 0
+  done <<<"$ACCOUNT_ALIASES"
+}
+
+# Personal accounts get an org named after the user ("…'s Organization");
+# that name says nothing, so it's dropped from the display.
+# _account_org -> REPLY
+_account_org() {
+  case "$ACCT_ORG" in
+    *"'s Organization"|*"'s Organisation"|"$ACCT_EMAIL") REPLY="" ;;
+    *) REPLY=$ACCT_ORG ;;
+  esac
+}
+
+# _account_paint TEXT -> REPLY: the alias color when one is set, else the role
+_account_paint() {
+  local text
+  _icon account; text="$REPLY$1"
+  if (( ACCT_COLOR_SET )); then
+    if [[ -n "$ACCT_COLOR" ]]; then REPLY="$ACCT_COLOR$text$C_RESET"
+    else                            REPLY=$text
+    fi
+  else
+    _paint ACCOUNT "$text"
+  fi
+}
+
+# _account_text STYLE -> REPLY: email | org | email_org | name | user
+_account_text() {
+  local org
+  _account_org; org=$REPLY
+  case "$1" in
+    org)       REPLY="${org:-$ACCT_EMAIL}" ;;
+    email_org) REPLY="$ACCT_EMAIL${org:+ · $org}" ;;
+    name)      REPLY="${ACCT_NAME:-$ACCT_EMAIL}" ;;
+    user)      REPLY="${ACCT_EMAIL%%@*}" ;;
+    *)         REPLY=$ACCT_EMAIL ;;
+  esac
+}
+
+_mod_account_full() {
+  _account_load
+  REPLY=""
+  if [[ -z "$ACCT_EMAIL$ACCT_ORG" ]]; then
+    [[ -n "${ANTHROPIC_API_KEY:-}" ]] && _account_paint "api key"
+    return 0
+  fi
+  if [[ -n "$ACCT_LABEL" ]]; then
+    case "${ACCOUNT_FULL:-icon}" in
+      icon)  if [[ -n "$ACCT_ICON" ]]; then REPLY=$ACCT_ICON
+             else _account_paint "$ACCT_LABEL"
+             fi ;;
+      label) _account_paint "$ACCT_LABEL" ;;
+      *)     _account_paint "$ACCT_LABEL ($ACCT_EMAIL)" ;;
+    esac
+  else
+    case "${ACCOUNT_FULL:-icon}" in
+      icon|label|label_email) _account_text email_org ;;
+      *)                      _account_text "$ACCOUNT_FULL" ;;
+    esac
+    _account_paint "$REPLY"
+  fi
+  return 0
+}
+_mod_account_compact() {
+  _account_load
+  REPLY=""
+  if [[ -z "$ACCT_EMAIL$ACCT_ORG" ]]; then
+    [[ -n "${ANTHROPIC_API_KEY:-}" ]] && _account_paint "api"
+    return 0
+  fi
+  if [[ -n "$ACCT_ICON" ]];  then REPLY=$ACCT_ICON; return 0; fi
+  if [[ -n "$ACCT_LABEL" ]]; then _account_paint "$ACCT_LABEL"; return 0; fi
+  local text max=${ACCOUNT_MAX:-16}
+  _account_text "${ACCOUNT_COMPACT:-user}"; text=$REPLY
+  if (( max > 0 )); then
+    _vlen "$text"
+    if (( REPLY > max )); then _trunc "$text" $(( max - 1 )); text="${REPLY}…"; fi
+  fi
+  _account_paint "$text"
+}
+
 # <<< lens:modules
 
 # ── pipeline ───────────────────────────────────────────────────────────────
@@ -1372,7 +1557,7 @@ lens_init_env() {
   case "$LENS_CONF" in */*) ;; *) LENS_CONF="./$LENS_CONF" ;; esac
   LENS_CONF_LOADED=""
   PRESET="" MODULES_ADD="" MODULES_REMOVE=""   # config-only keys, never from the environment
-  _ID_DONE="" _TASKS_DONE=""
+  _ID_DONE="" _TASKS_DONE="" _ACCT_LOADED=0
   _detect_utf8
 }
 
@@ -1812,6 +1997,7 @@ lens_apply_defaults() {
   _int_or LAST_TURN_SHOW_AT 0
   _int_or GIT_CACHE_TTL 5
   _int_or GIT_BRANCH_MAX 24
+  _int_or ACCOUNT_MAX 16
   case "${NO_EMOJI:-0}" in 1|true|yes|on) NO_EMOJI=1 ;; *) NO_EMOJI=0 ;; esac
   case "$GIT_UNTRACKED" in 0|false|no|off) GIT_UNTRACKED=0 ;; *) GIT_UNTRACKED=1 ;; esac
   case "$GIT_AHEAD_BEHIND" in 0|false|no|off) GIT_AHEAD_BEHIND=0 ;; *) GIT_AHEAD_BEHIND=1 ;; esac
