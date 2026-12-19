@@ -1,0 +1,4 @@
+MODULES="user_host workspace tokens"
+COLOR_USER_HOST="notacolor"
+COLOR_WORKSPACE="#12345"
+COLOR_TOKENS="1;2;x"

@@ -20,24 +20,28 @@ All files live next to this SKILL.md. Copy them; never retype them, so the insta
 
 ## Setup
 
-### 1. Install the script
+Run the installer from `$SKILL_DIR`. It never touches a `settings.json` it cannot parse, keeps the user's own hooks, backs up what it changes, and is safe to re-run.
+
+```bash
+"$SKILL_DIR/install.sh" --dry-run   # plan + diff of settings.json, changes nothing
+"$SKILL_DIR/install.sh"
+```
+
+It installs `statusline-command.sh` and `lens-hook.sh` to `~/.claude/`, creates `~/.claude/statusline.conf` only if missing, wires `statusLine` (with `refreshInterval` 5, which keeps time-based modules such as `last_turn` fresh while idle) and the hooks from `hooks.json`, and puts the `claude-lens` CLI in `~/.claude/claude-lens/` (no PATH or rc changes; `--bin-dir DIR` adds a symlink). A different existing `statusLine` is left alone unless `--force`.
+
+Useful flags: `--no-hooks`, `--refresh-interval N`, `--claude-dir DIR`, `--force`, `-y`, and `--uninstall [--purge]`. Needs `jq` 1.6+. Restart Claude Code afterwards: hooks load at session start.
+
+### Manual fallback
+
+Only if the installer cannot be used:
 
 ```bash
 cp "$SKILL_DIR/statusline-command.sh" ~/.claude/statusline-command.sh
 chmod +x ~/.claude/statusline-command.sh
+[ -e ~/.claude/statusline.conf ] || cp "$SKILL_DIR/statusline.conf.example" ~/.claude/statusline.conf
 ```
 
-### 2. Create the conf
-
-Only if `~/.claude/statusline.conf` does not exist yet (don't overwrite the user's choices):
-
-```bash
-cp -n "$SKILL_DIR/statusline.conf.example" ~/.claude/statusline.conf
-```
-
-### 3. Wire it in settings.json
-
-Add to `~/.claude/settings.json`, preserving any existing keys:
+Add to `~/.claude/settings.json`, preserving existing keys:
 
 ```json
 {
@@ -49,26 +53,7 @@ Add to `~/.claude/settings.json`, preserving any existing keys:
 }
 ```
 
-`refreshInterval` (seconds) is optional. It keeps time-based modules such as `last_turn` fresh while the session is idle.
-
-### 4. Optional: hook-fed modules
-
-Needed only for `last_tool`, `waiting`, `compaction`, `last_turn`, `permission` and `tasks`.
-
-```bash
-cp "$SKILL_DIR/lens-hook.sh" ~/.claude/lens-hook.sh
-chmod +x ~/.claude/lens-hook.sh
-```
-
-Then merge the `hooks` block from `$SKILL_DIR/hooks.json` into `~/.claude/settings.json`. This keeps the user's own hooks and replaces any earlier claude-lens entries, so it is safe to re-run:
-
-```bash
-f=~/.claude/settings.json; [ -f "$f" ] || echo '{}' > "$f"
-jq -s '.[0] as $s | .[1].hooks as $h | $s
-  | .hooks = ((.hooks // {}) as $o | reduce ($h|keys[]) as $k ($o;
-      .[$k] = (((.[$k] // []) | map(select((tostring|contains("lens-hook.sh"))|not))) + $h[$k])))' \
-  "$f" "$SKILL_DIR/hooks.json" > "$f.tmp" && mv "$f.tmp" "$f"
-```
+For the hook-fed modules (`last_tool`, `waiting`, `compaction`, `last_turn`, `permission`, `tasks`) copy `lens-hook.sh` to `~/.claude/`, `chmod +x` it, and merge the `hooks` block of `$SKILL_DIR/hooks.json` into `settings.json` by hand, leaving the user's own hooks in place.
 
 If the user previously had the old standalone `TodoWrite` hook writing `~/.claude/tasks.json`, it can be removed: `lens-hook.sh` now tracks tasks too.
 
@@ -82,4 +67,4 @@ See `modules.md` in this directory for the full module reference, JSON field nam
 - **Status line not showing** — verify `settings.json` uses `bash ~/.claude/...` (bare `~/.claude/...` may not expand `~`)
 - **Script not executable** — run `chmod +x ~/.claude/statusline-command.sh`
 - **Module missing** — field may not exist in this Claude Code version; modules hide silently when their data is absent
-- **Hook modules empty** — hooks load at session start; restart Claude Code after merging `hooks.json`, and check `~/.claude/lens/` gets a `<session_id>.json`
+- **Hook modules empty** — hooks load at session start; restart Claude Code after running the installer, and check `~/.claude/lens/` gets a `<session_id>.json`

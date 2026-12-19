@@ -1,0 +1,19 @@
+{
+  "session_id": "huge-0001",
+  "cwd": "/work/demo/app",
+  "workspace": { "project_dir": "/work/demo" },
+  "model": { "id": "claude-sonnet-4-6" },
+  "cost": {
+    "total_cost_usd": 123456789012.987,
+    "total_duration_ms": 99999999999999,
+    "total_api_duration_ms": 8640000000,
+    "total_lines_added": 1234567890123,
+    "total_lines_removed": 98765432109
+  },
+  "context_window": {
+    "total_input_tokens": 9876543210,
+    "context_window_size": 1000000000,
+    "used_percentage": 987654
+  },
+  "rate_limits": { "seven_day": { "used_percentage": 100000.5 } }
+}

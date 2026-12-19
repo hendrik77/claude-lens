@@ -1,0 +1,2 @@
+MODULES="user_host cache alerts"
+ALERT_CACHE_SECS=300

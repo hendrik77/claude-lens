@@ -1,0 +1,2 @@
+MODULES="context_bar rate_limit"
+THEME=solarized

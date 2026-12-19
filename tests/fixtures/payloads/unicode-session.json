@@ -1,0 +1,8 @@
+{
+  "session_id": "uni-0001",
+  "session_name": "größe Änderung 🚀 日本語のセッション名",
+  "cwd": "/work/demo/app",
+  "workspace": { "project_dir": "/work/demo" },
+  "model": { "id": "claude-sonnet-4-6" },
+  "context_window": { "total_input_tokens": 1000, "context_window_size": 200000 }
+}

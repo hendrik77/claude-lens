@@ -1,0 +1,6 @@
+{
+  "session_id": "git-0001",
+  "cwd": "@REPO@",
+  "workspace": { "project_dir": "@REPO@" },
+  "model": { "id": "claude-sonnet-4-6" }
+}

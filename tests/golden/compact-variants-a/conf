@@ -1,0 +1,8 @@
+MODULES="user_host cwd model tokens context_bar session_name rate_limit"
+USER_HOST_COMPACT=initials
+CWD_COMPACT=short
+MODEL_COMPACT=family
+TOKENS_COMPACT=percent
+CONTEXT_BAR_COMPACT=bar
+SESSION_NAME_MAX=8
+RATE_LIMIT_WINDOW=five_hour

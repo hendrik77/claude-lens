@@ -1,0 +1,10 @@
+{
+  "session_id": "high-0001",
+  "cwd": "/work/demo/app",
+  "model": { "id": "claude-sonnet-4-6" },
+  "context_window": { "total_input_tokens": 170000, "context_window_size": 200000, "used_percentage": 85 },
+  "rate_limits": {
+    "five_hour": { "used_percentage": 55.55 },
+    "seven_day": { "used_percentage": 97.126 }
+  }
+}

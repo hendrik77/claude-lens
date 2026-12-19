@@ -1,0 +1,4 @@
+MODULES="cost"
+COST_WARN=abc
+COST_CRIT=1e3
+COLOR_COST="cyan"

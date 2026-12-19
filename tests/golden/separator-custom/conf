@@ -1,0 +1,3 @@
+MODULES="user_host model cost"
+SEPARATOR=" :: "
+COLOR_SEPARATOR="red"

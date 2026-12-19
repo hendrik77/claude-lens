@@ -1,0 +1,2 @@
+MODULES="user_host workspace model tokens cost session_id"
+MAX_WIDTH=50

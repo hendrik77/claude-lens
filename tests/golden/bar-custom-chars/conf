@@ -1,0 +1,3 @@
+MODULES="context_bar rate_limit"
+BAR_FILLED="#"
+BAR_EMPTY="-"

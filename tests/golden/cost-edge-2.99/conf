@@ -1,0 +1,3 @@
+MODULES="cost"
+COST_WARN=1.5
+COST_CRIT=3

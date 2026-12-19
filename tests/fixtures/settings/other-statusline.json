@@ -1,0 +1,4 @@
+{
+  "theme": "dark",
+  "statusLine": { "type": "command", "command": "bash ~/my-status.sh", "padding": 2 }
+}

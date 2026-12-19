@@ -1,0 +1,3 @@
+MODULES="model cwd workspace"
+MODEL_COMPACT=display_name
+CWD_COMPACT=short

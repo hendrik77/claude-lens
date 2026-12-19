@@ -6,9 +6,9 @@
 
 | Module | Full output | Compact output | JSON field | Status |
 |---|---|---|---|---|
-| `user_host` | `user@host` | `u@host` | `whoami`/`hostname` | ✓ always |
+| `user_host` | `user@host` | `u@host` | `$USER`/`$HOSTNAME` (`whoami`/`hostname` as fallback) | ✓ always |
 | `cwd` | `/home/user/dev/myproject` | `myproject` | `.cwd` | ✓ confirmed |
-| `git` | `main*` | `main*` | git CLI | ✓ script |
+| `git` | `main* ↑2↓1` | `main*↑2↓1` | git CLI | ✓ script |
 | `model` | `claude-sonnet-4-6` | `sonnet 4.6` | `.model.id`, `.model.display_name` | ✓ confirmed |
 | `tokens` | `45k/200k tokens` | `45k/200k` | `.context_window.*` | ✓ confirmed |
 | `context_bar` | `▓▓▓▓░░░░ 45%` | `45%` | `.context_window.used_percentage` | ✓ confirmed |
@@ -28,8 +28,11 @@
 | `last_turn` | `turn 1m` / `last turn 4m ago` | `▶1m` / `4m ago` | hook: `UserPromptSubmit`, `Stop` | ✓ hook |
 | `tasks` | `3 tasks` | `3` | hook: `TodoWrite` | ✓ hook |
 | `rate_limit` | `▓▓▓░░░ 51.00% week` | `▓▓▓░░░ 51.00%w` | `.rate_limits.*` | ✓ confirmed |
+| `usage` | `~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%` | `$1.68 · 5h 32% · wk 51%` | `.cost.*`, `.rate_limits.*` | ✓ confirmed |
 | `badges` | `high-effort · thinking` | `🔥🤔` | `.effort.level`, `.thinking.enabled` | ✓ confirmed |
 | `workspace` | `~/dev/myproject` | `myproject` | `.workspace.project_dir` | ✓ confirmed |
+| `alerts` | `ctx 85% · turn 4m · 5h 91% · cache 40s` | same | `.context_window`, `.rate_limits.*`, `.cost`, `.prompt_cache.*`, hook turn state | ✓ derived |
+| `cache` | `cache 4m` / `cache cold` | `c 4m` / `c cold` | `.prompt_cache.warm`, `.prompt_cache.expires_at` | ✓ needs `refreshInterval` |
 | `account` | `🏢` or `me@acme.com · Acme` | `🏢` or `me` | `~/.claude.json` `.oauthAccount` | ✓ file |
 
 Fields verified against a live Claude Code 2.1.332 statusLine payload.
@@ -73,6 +76,47 @@ Modules marked **✓ hook** need `lens-hook.sh` wired in (see below) and hide un
 - `percent` (default) — `45%`
 - `bar` — `▓▓░░` (4-char bar, no label)
 
+## git module
+
+Shows the branch (the short sha when HEAD is detached), `*` when the working tree has changes (untracked files included), and `↑N↓M` when ahead of or behind the upstream. A clean repo that is in sync shows just the branch; outside a repo the module is hidden. One `git status --porcelain=v2 --branch` runs per refresh, with `GIT_OPTIONAL_LOCKS=0` and `-c core.fsmonitor=false`, so the status line never takes the index lock or runs a repo's fsmonitor hook.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `GIT_CACHE_TTL` | `5` | seconds a result is reused; `0` turns the cache off. Global config only |
+| `GIT_UNTRACKED` | `1` | `0` ignores untracked files (`-uno`; faster in big trees) |
+| `GIT_AHEAD_BEHIND` | `1` | `0` hides `↑`/`↓` (the v1.0 output) |
+| `GIT_DIRTY_SYMBOL` | `*` | |
+| `GIT_AHEAD_SYMBOL` | `↑` | |
+| `GIT_BEHIND_SYMBOL` | `↓` | |
+| `GIT_BRANCH_MAX` | `24` | compact mode only; longer names are cut to fit with `…`; `0` = no limit |
+
+`COLOR_GIT_DIRTY` colours the dirty marker and the ahead/behind part; if it is not set, the `GIT` colour is used for the whole module. Setting it to an empty string leaves that part uncoloured.
+
+The result is cached in `~/.claude/lens/cache/git-<hash of cwd>` (see ADR-0007) and dropped early when the repo's `index`, `HEAD`, `logs/HEAD` or `FETCH_HEAD` is newer than the cache file, so commits, `git add` and fetches show immediately. Plain edits to tracked files show after at most `GIT_CACHE_TTL` seconds. In a linked worktree a `git fetch` is seen after the TTL (FETCH_HEAD lives in the main repo). "Not a repo" is cached too.
+
+## Presets
+
+`PRESET=minimal|coder|power-user` (`power_user` also works) picks a ready-made
+setup. An unknown or empty name means no preset. A preset only fills settings
+your config leaves empty or unset, so anything you set yourself wins, and the
+preset wins over the built-in defaults. A `COLOR_<ROLE>` you declare (even as
+`""`) always beats the theme and preset.
+
+| Preset | Settings |
+|---|---|
+| `minimal` | `MODULES="workspace model context_bar"` |
+| `coder` | `MODULES="workspace git model context_bar cost lines last_tool"`, `TOKENS_COMPACT=percent` |
+| `power-user` | `MODULES="workspace git model context_bar cost rate_limit duration lines badges tasks last_tool last_turn waiting compaction permission"`, `SECOND_LINE_BREAK=7`, `RATE_LIMIT_DECIMALS=0` |
+
+Preset contents may change in minor releases; pin `MODULES` if you need a fixed list.
+
+`MODULES_ADD="a b"` appends modules to, and `MODULES_REMOVE="a b"` removes
+modules from, whichever `MODULES` list is in effect (yours, the preset's or the
+default). Removal runs first; a module already in the list is not added twice.
+
+`install.sh --preset NAME` writes `PRESET=NAME` into the starter config (only
+when no config exists yet).
+
 ## Themes and colors
 
 ### THEME
@@ -90,7 +134,7 @@ An unknown theme name falls back to `default`.
 
 Any `COLOR_<ROLE>=` line in the conf wins over the theme. Roles:
 
-`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `ACCOUNT` (when no alias color is set), `SEPARATOR`, plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar` and `rate_limit`; `permission` also uses `CRIT` for bypass mode).
+`USER_HOST`, `WORKSPACE`, `CWD`, `GIT`, `MODEL`, `TOKENS`, `COST`, `SESSION_ID`, `SESSION_NAME`, `TASKS`, `BADGES`, `PERMISSION`, `WAITING`, `LAST_TOOL`, `COMPACTION`, `LAST_TURN`, `DURATION`, `API_TIME`, `LINES_ADDED`, `LINES_REMOVED` (the two halves of `lines`), `VERSION`, `FAST_MODE`, `OUTPUT_STYLE`, `CACHE` (the `cache` module), `ACCOUNT` (the `account` module, when no alias color is set), `SEPARATOR`, `GIT_DIRTY` (marker and ahead/behind of `git`; falls back to `GIT`), plus the bar levels `OK`, `WARN`, `CRIT` (used by `context_bar`, `rate_limit`, `usage` and `cost` with thresholds; `permission` also uses `CRIT` for bypass mode).
 
 A color spec is space-separated words, combined in order:
 
@@ -174,6 +218,39 @@ Hidden in `default` mode. Shows `plan mode`, `accept edits`, `auto mode`, `don't
 
 Counts non-completed todos from the latest `TodoWrite`. If no hook state exists it falls back to `~/.claude/tasks.json` (`{"count": N}`) for setups using the older standalone hook. That older hook read `$CLAUDE_TOOL_INPUT`, which Claude Code does not set (tool input arrives on stdin), so it likely never worked; replace it with `lens-hook.sh`.
 
+## Contextual visibility (`*_SHOW_AT`)
+
+A module can stay hidden until it matters. A hidden module leaves no separator. Default: unset or `0` = always shown (same output as v1.2). A value that is not a number is ignored (always shown). The check is `metric >= threshold`, so the exact value shows the module.
+
+| Key | Unit | Metric |
+|---|---|---|
+| `CONTEXT_BAR_SHOW_AT` | % | context used (rounded, as displayed) |
+| `TOKENS_SHOW_AT` | % | the same context percentage |
+| `RATE_LIMIT_SHOW_AT` | % | the highest of the windows `RATE_LIMIT_WINDOW` selects (`both` and `max`: the larger; unrounded, so 41.6 shows at 42 only when it reaches 42.0) |
+| `COST_SHOW_AT` | USD, e.g. `0.50` | session cost, compared in cents (digits beyond cents are ignored) |
+| `LAST_TURN_SHOW_AT` | seconds | the running turn; see below |
+
+`LAST_TURN_SHOW_AT=N` (N > 0): `last_turn` shows only **while Claude is working** (hook state: turn started after the last stop) and the turn has run for at least N seconds. Between turns, and with no hook state, it is hidden. Use `refreshInterval` to see it appear mid-turn. The `*_SHOW_AT` keys are global-only: a per-project file cannot set them (hiding the bar or cost is a way to hide warnings).
+
+## alerts module
+
+Shows only what has triggered, joined by ` · `, each item in `WARN` or `CRIT` colour; renders nothing (no separator either) when nothing fired. Items, in order:
+
+| Item | Shows when | Defaults (`WARN` / `CRIT`) |
+|---|---|---|
+| `ctx 85%` | context % >= `ALERT_CONTEXT` | 70 / `ALERT_CONTEXT_CRIT` 90 |
+| `turn 4m` | a turn is running >= `ALERT_TURN_SECS` seconds | 120 / `ALERT_TURN_SECS_CRIT` 600 |
+| `5h 91%` or `7d 91%` | the higher of the two windows >= `ALERT_RATE` | 80 / `ALERT_RATE_CRIT` 95 |
+| `cost $4.20` | cost >= `ALERT_COST` (USD) | unset (off) / `ALERT_COST_CRIT` unset |
+| `cache 40s` | prompt cache warm and <= `ALERT_CACHE_SECS` left | 60 / `ALERT_CACHE_SECS_CRIT` 15 (CRIT at or below) |
+| `>200k` | `.exceeds_200k_tokens` is true | always WARN |
+
+Setting a warn threshold to `0` turns that item off; a `_CRIT` of `0` or unset means it never goes CRIT. The turn item needs the hook state; the cache item needs `.prompt_cache` in the payload. The `ALERT_*` thresholds are global-only (a project cannot raise them to silence alerts), and a project `MODULES` cannot drop `alerts` if your effective list has it. Items are joined by ` · ` (fixed, painted with `SEPARATOR`).
+
+## cache module
+
+`cache 4m` while the prompt cache is warm (time left until `.prompt_cache.expires_at`, epoch seconds; milliseconds are accepted), `cache cold` when `.prompt_cache.warm` is false or the expiry has passed, `cache warm` if only the flag is known. Hidden when the payload has no `prompt_cache`. The countdown only moves when the status line redraws, so set `"refreshInterval": 5` in the `statusLine` block of `settings.json` (`install.sh --refresh-interval N` does this).
+
 ## tokens vs context_bar
 
 Both show context usage. Use one or both:
@@ -182,13 +259,39 @@ Both show context usage. Use one or both:
 
 To use both, include both in MODULES: `MODULES="user_host cwd tokens context_bar ..."`
 
+## cost, rate_limit and usage
+
+| Key | Default | Meaning |
+|---|---|---|
+| `COST_WARN`, `COST_CRIT` | unset | USD, e.g. `1.50`. Set either and `cost` (and the cost part of `usage`) is painted `OK`/`WARN`/`CRIT` instead of `COST`. A cost at or above the value counts (compared in cents), so `COST_CRIT=0` is always `CRIT`. Invalid values (`abc`, `1e3`, `1,5`, negative) are ignored. |
+| `COST_SCOPE` | `session` | `session` (unchanged) or `day`. With `day`, the **`usage`** module (not `cost`) shows today's cost over all sessions, `~$2.30 today` (compact `$2.30/d`), read from `stats/today.sum`. It needs stats to be on (see README "Stats"). When stats are off, the file is missing or malformed, or it is from another day (it is only updated by hook events), `usage` falls back to the session cost and shows no `today` label. |
+| `COST_DAILY_BUDGET` | unset | USD per day, with `COST_SCOPE=day`. The day cost is painted `OK`/`WARN`/`CRIT` against it instead of `COST_WARN`/`COST_CRIT`. Invalid or zero values are ignored. |
+| `COST_BUDGET_WARN`, `COST_BUDGET_CRIT` | `80`, `100` | Percent of `COST_DAILY_BUDGET` at which the colour turns `WARN` / `CRIT` (at or above counts). |
+| `RATE_WARN`, `RATE_CRIT` | `BAR_WARN`, `BAR_CRIT` | Whole percents; compared against the rounded percent (`79.5` counts as `80`), at or above the value counts. Invalid values fall back to the bar thresholds. |
+| `RATE_LIMIT_WINDOW` | `seven_day` | `seven_day`, `five_hour`, `both` (5h first, then week, joined by ` · `) or `max` (the higher window; a tie shows the week). Applies to `rate_limit` only. |
+| `RATE_LIMIT_RESET` | `0` | Accepts `1`, `true`, `yes`, `on` (anything else is off). Adds a countdown such as `↻2h10m` (`↻3d` from one day up). `resets_at` values above 1e11 are read as milliseconds. Hidden when `resets_at` is missing, invalid, not in the future or more than 400 days away. |
+| `RATE_LIMIT_DECIMALS` | `2` | `0`, `1` or `2` decimals (`51%`, `51.0%`, `51.00%`). Other values mean `2`. The `power-user` preset sets `0`. |
+
+Defaults render exactly as v1.1. With `RATE_LIMIT_WINDOW=five_hour` the compact label stays `w` as before; `both` and `max` use `5h` and `w`.
+
+### usage module
+
+One module for cost and quota, each part painted by its own level and hidden when its data is absent, so API-key users (no `rate_limits`) see only the cost:
+
+- compact: `$1.68 · 5h 32% · wk 51%` (whole percents)
+- full: `~$1.68 · 5h ▓▓░░░░ 32.40% · wk ▓▓▓░░░ 51.00%` (bars, `RATE_LIMIT_DECIMALS` decimals)
+
+`usage` always shows both windows and ignores `RATE_LIMIT_WINDOW`. `RATE_LIMIT_RESET=1` appends the countdown to each window. Use `usage` instead of `cost rate_limit`, not next to them.
+
 ## RATE_LIMIT_WINDOW
 
 Controls which rate limit window the `rate_limit` module displays:
 - `seven_day` (default) — weekly quota usage; resets weekly
 - `five_hour` — 5-hour rolling window; useful when you're actively burning quota
+- `both` — both windows
+- `max` — whichever is higher
 
-Color follows the same `OK`/`WARN`/`CRIT` thresholds as `context_bar` (`BAR_WARN`, `BAR_CRIT`; default < 50% / 50–80% / ≥ 80%).
+Color follows `RATE_WARN`/`RATE_CRIT` (default `BAR_WARN`/`BAR_CRIT`; < 50% / 50–80% / ≥ 80%).
 
 ## badges module
 
@@ -224,9 +327,54 @@ The `cost` module displays `.cost.total_cost_usd` — the **cumulative session c
 - `fast_mode` shows only while fast mode is on.
 - `output_style` hides for the `default` style.
 
+## Custom modules and overrides
+
+Write a module as two functions in `~/.claude/statusline.conf` (the config is sourced before the line is drawn, so it survives upgrades of `statusline-command.sh`). Each prints its text to stdout; printing nothing hides the module. Then add the name (lower case letters and `_`) to `MODULES`:
+
+```bash
+MODULES="workspace git branch_age cost"
+
+render_branch_age_full()    { printf '%s' "$(paint GIT "3d old")"; }
+render_branch_age_compact() { printf '3d'; }
+```
+
+A function named like a built-in **replaces** the built-in module of that name (new in 1.1; in 1.0 the built-in always won):
+
+```bash
+# cost with a rounded dollar sign, but only above 1 dollar
+render_cost_full() { [[ -n "$COST_USD" ]] && printf '%s' "$(paint COST "$$ ${COST_USD%.*}")"; }
+# keep the built-in text and wrap it
+render_git_full() { printf '(%s)' "$(lens_builtin git full)"; }
+```
+
+Helpers for these functions: `paint ROLE TEXT` (color by role, plain when the role has none), `icon NAME` (Nerd Font icon when `ICONS=nerd`), `glyph NAME` (`pause`, `clock`, `bolt`), `strip_ansi TEXT` and `lens_builtin MODULE MODE` (the built-in rendering). The payload variables are set when the functions run: `CWD`, `MODEL`, `MODEL_NAME`, `COST_USD`, `SESSION`, `VERSION`, and so on (see the jq list in `statusline-command.sh`). Whole-number forms are also available: `CONTEXT_PCT_I`, `TOKENS_USED_I`, `TOKENS_MAX_I`, `DURATION_MS_I`, `API_DURATION_MS_I`, and hundredths `COST_X100`, `RATE_5H_X100`, `RATE_7D_X100`. Use these for arithmetic: they never contain exponents or decimals, and bash arithmetic does not depend on the locale.
+
+Notes: the config is sourced at top level when the script runs, so `declare`, `typeset` and `export` in it behave as in 1.0. `render_*` errors are discarded. Names starting with `_` or `lens_` belong to the script and are reserved: do not define functions or variables with those prefixes. A config that defines `main`, `paint`, `icon` or `glyph` only changes what its own functions see; rendering does not use them.
+
+## Per-project config
+
+Opt in with `PROJECT_CONFIG=1` in the **global** `~/.claude/statusline.conf` (default off). The status line then reads `<project>/.claude/statusline.conf` and `<project>/.claude/statusline.local.conf` (the second wins; keep it out of git), where `<project>` is the payload's `workspace.project_dir`, else the current directory. Order: built-in < preset < global < project < project-local.
+
+These files are **not run as bash**. They are parsed line by line: `KEY=value`, `KEY="value"` or `KEY='value'` (optionally after `export`), `#` comments, CRLF fine. `$(...)`, backticks and `$VAR` stay literal text. Only the first 200 lines are read; the file must be a regular file (no symlink, FIFO or device). Control characters are removed from values and a value that does not fit its type is ignored.
+
+Allowed keys: `MODULES`, `MODULES_ADD`, `MODULES_REMOVE`, `PRESET`, `SEPARATOR`, `MAX_WIDTH`, `SECOND_LINE_BREAK`, the `*_COMPACT`/`MODEL_FULL`/`*_MAX` options, `ACCOUNT_FULL`, `THEME`, `ICONS`, `NO_EMOJI`, `BAR_FILLED`, `BAR_EMPTY` and `COLOR_<ROLE>` except `PERMISSION`, `WAITING`, `OK`, `WARN`, `CRIT`. Not allowed: `PROJECT_CONFIG`, `BAR_WARN`, `BAR_CRIT`, `COST_WARN`, `COST_CRIT`, `COST_SCOPE`, `COST_DAILY_BUDGET`, `COST_BUDGET_*`, `RATE_WARN`, `RATE_CRIT`, `*_SHOW_AT`, `ALERT_*`, `CLAUDE_LENS_*`, `ACCOUNT_ALIASES` (identities stay in your global config), anything ending `_DIR`/`_PATH`/`_FILE` (so `ACCOUNT_FILE` too), `GIT_CACHE_*`, `STATS_*`, custom `render_*` functions and any key not in this list. A project `MODULES` is deduplicated and limited to 32 entries, and it cannot hide `permission`, `waiting` or `alerts`: if your effective list (default, preset and your own config, including your `MODULES_ADD`/`MODULES_REMOVE`) has them, they are appended again when a project file drops them. A project `MODULES_ADD`/`MODULES_REMOVE` replaces yours rather than adding to it. Enable the feature only for repositories you are willing to let restyle your status line. See `docs/adr/0004-config-layering-and-trust.md`.
+
+## Environment variables for tests and tools
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `CLAUDE_LENS_CONF` | Path of the global config | `~/.claude/statusline.conf` |
+| `CLAUDE_LENS_DIR` | Hook state directory | `~/.claude/lens` |
+| `CLAUDE_LENS_CACHE` | Cache directory (used by later modules) | `$CLAUDE_LENS_DIR/cache` |
+| `CLAUDE_LENS_WIDTH` | Forces the line width in characters; beats `tput` and `COLUMNS` | terminal width, then `COLUMNS`, then `MAX_WIDTH` |
+| `CLAUDE_LENS_NOW` | Epoch seconds used for ages (also read by `lens-hook.sh`) | the current time |
+| `NO_COLOR` | Any value disables all color, in the environment or in the config | unset |
+
+`statusline-command.sh` can be sourced as a library (it prints and reads nothing until `main` is called; it runs `main` only when executed), which is how the tests and the preview tool use it.
+
 ## account module
 
-Shows which Claude login is active, so you can tell a private subscription from a work account at a glance. The status line payload doesn't include the account, so the module reads `.oauthAccount` from `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when you keep accounts in separate config dirs; `ACCOUNT_FILE` overrides the path). The parsed values are cached in `~/.claude/lens/` and only re-read when the file changes.
+Shows which Claude login is active, so you can tell a private subscription from a work account at a glance. The status line payload doesn't include the account, so the module reads `.oauthAccount` from `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when you keep accounts in separate config dirs; `ACCOUNT_FILE` overrides the path). The parsed values are cached in the lens cache directory (`~/.claude/lens/cache`, see `CLAUDE_LENS_CACHE`) and only re-read when the file is newer than the cache.
 
 Without an alias, full mode shows the email plus the organization name (`me@acme.com · Acme Corp`); the auto-generated "…'s Organization" of a personal account is left out. Compact mode shows the part before the `@`. If you're not logged in with a Claude account but `ANTHROPIC_API_KEY` is set, it shows `api key`; otherwise it hides.
 

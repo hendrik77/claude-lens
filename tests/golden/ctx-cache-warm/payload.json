@@ -1,0 +1,51 @@
+{
+  "session_id": "0a1b2c3d-4e5f-6789-abcd-ef0123456789",
+  "session_name": "refactor auth",
+  "cwd": "/work/demo/app",
+  "workspace": {
+    "current_dir": "/work/demo/app",
+    "project_dir": "@HOME@/demo"
+  },
+  "model": {
+    "id": "claude-sonnet-4-6",
+    "display_name": "Sonnet 4.6"
+  },
+  "version": "2.1.332",
+  "output_style": {
+    "name": "Explanatory"
+  },
+  "permission_mode": null,
+  "fast_mode": true,
+  "effort": {
+    "level": "high"
+  },
+  "thinking": {
+    "enabled": true
+  },
+  "cost": {
+    "total_cost_usd": 1.6834,
+    "total_duration_ms": 3725000,
+    "total_api_duration_ms": 252000,
+    "total_lines_added": 156,
+    "total_lines_removed": 23
+  },
+  "context_window": {
+    "total_input_tokens": 45231,
+    "context_window_size": 200000,
+    "used_percentage": 23
+  },
+  "rate_limits": {
+    "five_hour": {
+      "used_percentage": 10,
+      "resets_at": 1700003600
+    },
+    "seven_day": {
+      "used_percentage": 41.237,
+      "resets_at": 1700500000
+    }
+  },
+  "prompt_cache": {
+    "warm": true,
+    "expires_at": 1700000250
+  }
+}

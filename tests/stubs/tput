@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test stub: "tput cols" prints STUB_COLS when the test sets it, else fails
+# like a terminal-less run (the script then falls back to COLUMNS/MAX_WIDTH).
+case "$1" in
+  cols) [ -n "$STUB_COLS" ] && { echo "$STUB_COLS"; exit 0; } ;;
+esac
+exit 1

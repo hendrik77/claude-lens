@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test stub: fixed host name ("hostname -s" and plain "hostname").
+case "$1" in
+  -s) echo host ;;
+  *) echo host.example ;;
+esac

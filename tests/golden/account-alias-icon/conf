@@ -1,0 +1,5 @@
+MODULES="account"
+ACCOUNT_ALIASES="
+  # work accounts
+  *@acme.com = Work | bold blue | 🏢   # trailing comment
+"

@@ -1,0 +1,2 @@
+MODULES="user_host workspace cwd model tokens context_bar cost session_id session_name duration api_time lines rate_limit version fast_mode output_style badges"
+THEME=nerd-font

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# claude-lens: git-style dispatcher.
+#   claude-lens <cmd> [args...]   runs claude-lens-<cmd> from this directory
+#   claude-lens version | help    built-ins
+# Portable: follows symlinks with a readlink loop (no readlink -f).
+
+self=$0
+hops=0
+while [ -L "$self" ] && [ "$hops" -lt 40 ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+  hops=$((hops + 1))
+done
+DIR=$(cd "$(dirname "$self")" && pwd) || exit 1
+
+# Print the CLAUDE_LENS_VERSION assigned in a script, or nothing.
+read_version() {
+  local line v
+  [ -f "$1" ] || return 0
+  line=$(grep -E '^[[:space:]]*(export[[:space:]]+)?CLAUDE_LENS_VERSION=' "$1" 2>/dev/null | head -n 1)
+  [ -n "$line" ] || return 0
+  v=${line#*CLAUDE_LENS_VERSION=}
+  v=${v#[\"\']}
+  v=${v%%[\"\' ]*}
+  case "$v" in
+    ''|*[\$\`\(]*) return 0 ;;
+  esac
+  printf '%s\n' "$v"
+}
+
+cmd_version() {
+  local v
+  v=$(read_version "$DIR/../statusline-command.sh")
+  [ -n "$v" ] || v=$(read_version "$DIR/statusline-command.sh")
+  if [ -z "$v" ] && [ -f "$DIR/VERSION" ]; then
+    read -r v <"$DIR/VERSION"
+  fi
+  [ -n "$v" ] || v=unknown
+  printf '%s\n' "$v"
+}
+
+cmd_help() {
+  local f name
+  printf 'usage: claude-lens <command> [args...]\n\ncommands:\n'
+  printf '  %-12s %s\n' version "print the installed claude-lens version"
+  printf '  %-12s %s\n' help "show this list"
+  for f in "$DIR"/claude-lens-*; do
+    [ -f "$f" ] && [ -x "$f" ] || continue
+    name=${f##*/claude-lens-}
+    case "$name" in
+      ''|[!a-z]*|*[!a-z0-9-]*) continue ;;
+    esac
+    printf '  %-12s %s\n' "$name" "(claude-lens-$name)"
+  done
+}
+
+if [ $# -eq 0 ]; then
+  cmd_help
+  exit 0
+fi
+
+cmd=$1
+shift
+case "$cmd" in
+  version|-v|--version) cmd_version; exit 0 ;;
+  help|-h|--help) cmd_help; exit 0 ;;
+  [!a-z]*|*[!a-z0-9-]*)
+    printf 'claude-lens: invalid command name: %s\n' "$cmd" >&2
+    exit 2 ;;
+esac
+
+target="$DIR/claude-lens-$cmd"
+if [ -f "$target" ] && [ -x "$target" ]; then
+  exec "$target" "$@"
+fi
+printf "claude-lens: '%s' is not a claude-lens command. See 'claude-lens help'.\n" "$cmd" >&2
+exit 2

@@ -1,0 +1,1 @@
+\e[01;32m user@host\e[00m | \e[01;34m ~/demo\e[00m | \e[01;34m /work/demo/app\e[00m |  claude-sonnet-4-6 | \e[00;33m 45k/200k tokens\e[00m | \e[0;32m▓▓░░░░░░ 23%\e[00m | ~$1.68 | #0a1b2c | refactor auth |  1h 02m | api 4m 12s | \e[0;32m+156\e[00m \e[0;31m-23\e[00m lines | \e[0;32m▓▓░░░░ 41.24% week\e[00m | v2.1.332 | fast | style: Explanatory | high-effort · thinking
